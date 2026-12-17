@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
@@ -25,6 +26,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -98,7 +100,7 @@ internal fun ThemeStudio() {
         StudioHeading("Live preview")
         StudioChoices("Preview lighting", lighting, StudioLighting.entries, { it.label }) { lighting = it }
         StudioChoices("Preview state", state, StudioPreview.entries, { it.label }) { state = it }
-        StudioKeyboardPreview(paints, state)
+        StudioKeyboardPreview(paints, state, typing.voiceButton)
         StudioContrastSummary(paints)
         if (lighting == StudioLighting.Oled && style.palette != StudioPalette.Oled)
             Label("OLED preview shows the OLED palette. Choose OLED below to use it.", muted = true, size = 13, lines = Int.MAX_VALUE)
@@ -242,7 +244,7 @@ private fun StudioHaptics(profile: String, style: StudioStyle, typing: TypingPre
     }) { Text("Feel ${cue.label.lowercase()}") }
     Label(when {
         !available -> "This device does not report a vibrator."
-        !typing.haptics -> "Turn on Hex’s Haptics setting to feel a preview."
+        !typing.haptics -> "Turn on Kern’s Haptics setting to feel a preview."
         style.silent -> "The silent profile is on."
         !amplitude -> "This device uses short system pulses. Intensity and double pulses may feel the same as a single pulse."
         else -> "Follows Android’s touch vibration and Do Not Disturb settings."
@@ -272,7 +274,7 @@ private fun StudioContrastSummary(paints: KeyPaints) {
 }
 
 @Composable
-private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview) {
+private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview, voiceButton: Boolean) {
     val style = paints.studio
     val outline = RoundedCornerShape(14.dp)
     Box(Modifier.fillMaxWidth().background(Color(paints.background), outline).border(1.dp, Color(paints.stripRule), outline)
@@ -285,13 +287,13 @@ private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview) {
                     StudioPreviewText("theme", paints.stripInk, style, style.stripSize, 450)
                 }
                 StudioPreviewText("there", paints.stripInk, style, style.stripSize, 450)
-                if (paints.expressive) {
-                    Box(Modifier.size(28.dp).background(Color(paints.accent), RoundedCornerShape(10.dp)),
-                        contentAlignment = Alignment.Center) {
-                        StudioPreviewText("⬢", paints.onAccent, style, style.stripSize, 550)
+                if (voiceButton) {
+                    Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
+                        if (paints.grouped) Icon(painterResource(R.drawable.toolbar_mic_face), null,
+                            Modifier.fillMaxSize(), tint = Color(paints.accent))
+                        Icon(painterResource(if (paints.grouped) R.drawable.ic_mic else R.drawable.hex_mark), null,
+                            Modifier.size(16.dp), tint = Color(if (paints.grouped) paints.onAccent else paints.stripInk))
                     }
-                } else {
-                    StudioPreviewText("⬢", paints.stripInk, style, style.stripSize, 550)
                 }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {

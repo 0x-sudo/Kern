@@ -68,7 +68,7 @@ internal fun ExpressiveSettingsTheme(content: @Composable () -> Unit) {
         outline = lerp(ink, background, 0.48f), outlineVariant = lerp(ink, background, 0.80f),
         inverseSurface = ink, inverseOnSurface = key, inversePrimary = modifier,
     )
-    CompositionLocalProvider(LocalSettingsColors provides colors) {
+    CompositionLocalProvider(LocalSettingsColors provides colors, LocalContentColor provides colors.onSurface) {
         MaterialTheme(colorScheme = colors, typography = hexTypography, content = content)
     }
 }
