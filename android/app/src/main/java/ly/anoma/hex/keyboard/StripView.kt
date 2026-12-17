@@ -71,7 +71,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val words = List(3) { Word(context, wordSize) }
     private val measurePaint = TextPaint()
     private val dividers = List(2) { View(context) }
-    private var offered = arrayOfNulls<String>(3)
+    private val offered = arrayOfNulls<String>(Suggestion.SLOTS)
     private var correctionSlot = -1
     private val menuKey = TextView(context)
     private val menuIcon = icon(R.drawable.ic_tools)
@@ -215,8 +215,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 setPadding(dp(10), 0, dp(10), 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
                 if (grouped) {
                     isDuplicateParentStateEnabled = true
-                    background = toolbarFace(context, android.graphics.Color.TRANSPARENT, paints.primary, dp(15).toFloat())
-                    setTextColor(toolbarInk(suggestionInk, paints.onPrimary))
+                    background = toolbarFace(context, android.graphics.Color.TRANSPARENT, paints.primary,
+                        dp(15).toFloat(), activated = paints.modifier)
+                    setTextColor(toolbarInk(suggestionInk, paints.onPrimary, paints.modifierInk))
                 }
             }
             slotViews[i].apply {
@@ -441,28 +442,25 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         // Typing or swiping started: the suggestions (a swipe's word so far) matter more than the notice, which comes
         // back in the next field.
         if (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping) notice = null
-        val shown = List(Suggestion.SLOTS) { slots.getOrNull(it) }
-        val next = Array(Suggestion.SLOTS) { shown[it]?.text }
-        // New suggestions (a letter typed, a word picked, another field) bring them back from the tools key's swap.
-        if (!next.contentEquals(offered)) toolsPinned = false
-        offered = next
         val highlight = if (grouped) highlightedSuggestion(slots) else -1
         var chip = -1
         for (i in 0..2) {
-            val slot = shown[i]
+            val slot = slots.getOrNull(i)
+            if (offered[i] != slot?.text) {
+                toolsPinned = false
+                offered[i] = slot?.text
+            }
             val s = slot?.text.orEmpty()
             val typed = slot?.kind == Suggestion.Kind.Typed
             val fix = slot?.kind == Suggestion.Kind.Fix
             val emoji = slot?.kind == Suggestion.Kind.Emoji
             if (fix) chip = i
-            words[i].text = if (typed) context.getString(R.string.keyboard_literal, s) else s
+            val label = if (typed) context.getString(R.string.keyboard_literal, s) else s
+            if (words[i].text != label) words[i].text = label
             if (grouped) {
                 val hot = i == highlight
                 if (slotViews[i].isActivated != hot) {
                     slotViews[i].isActivated = hot
-                    words[i].background = toolbarFace(context,
-                        if (hot) paints.modifier else android.graphics.Color.TRANSPARENT, paints.primary, dp(15).toFloat())
-                    words[i].setTextColor(toolbarInk(if (hot) paints.modifierInk else suggestionInk, paints.onPrimary))
                     paints.studio.type(words[i], if (hot) 700 else 450)
                 }
             } else words[i].background = if (fix) shape(key, dp(15).toFloat()) else null
