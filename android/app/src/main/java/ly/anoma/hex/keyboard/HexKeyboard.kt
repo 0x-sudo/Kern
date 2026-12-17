@@ -317,12 +317,12 @@ class HexKeyboard : InputMethodService() {
 
     /** HexIme's navigation bar colour and icon tint reach the window once, in the light or dark mode it was made in;
      * the keys follow a later switch, so the bar under them (Android's back and switcher) is set again to match. */
-    private fun matchNavigationBar() {
+    private fun matchNavigationBar(background: Int = view?.paints?.background ?: bar?.surfaceColor ?: getColor(R.color.keyboard)) {
         val w = window?.window ?: return
         @Suppress("DEPRECATION") // Still the colour Android draws under the IME's back and switcher buttons.
-        w.navigationBarColor = getColor(R.color.keyboard)
+        w.navigationBarColor = background
         val light = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-        w.insetsController?.setSystemBarsAppearance(if (resources.getBoolean(R.bool.light_bars)) light else 0, light)
+        w.insetsController?.setSystemBarsAppearance(if (studioInk(background) == android.graphics.Color.BLACK) light else 0, light)
     }
     override fun onCreateInputView(): View = inputView()
 
@@ -357,8 +357,10 @@ class HexKeyboard : InputMethodService() {
         val kind = barKind()
         if (kind != null) {
             view = null; engine.surface = null
-            return VoiceBarView(this, ::tapVoice, ::cancelVoiceOnly, collapsed = kind,
-                paints = KeyPaints(this, feedback.drawnKeyColor)).also { bar = it; left = false }
+            val paints = KeyPaints(this, feedback.drawnKeyColor)
+            matchNavigationBar(paints.strip)
+            return VoiceBarView(this, ::tapVoice, ::cancelVoiceOnly, collapsed = kind, paints = paints)
+                .also { bar = it; left = false }
         }
         bar = null
         val compact = hardwareStrip()
@@ -372,6 +374,7 @@ class HexKeyboard : InputMethodService() {
                     watchClipboard()
                 }
             })
+            matchNavigationBar(it.paints.background)
             view = it; engine.surface = it
         }
     }

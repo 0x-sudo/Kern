@@ -24,6 +24,7 @@ import kotlin.math.roundToInt
 internal class VoiceBarView(context: Context, private val tap: () -> Unit, private val cancel: () -> Unit,
                             val collapsed: Boolean = false,
                             private val paints: KeyPaints = KeyPaints(context, KeyColor.Automatic)) : LinearLayout(context) {
+    val surfaceColor get() = paints.strip
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
     private fun px(value: Float) = (value * density).roundToInt()
