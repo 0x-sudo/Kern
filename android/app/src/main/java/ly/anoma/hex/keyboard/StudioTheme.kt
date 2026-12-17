@@ -8,6 +8,7 @@ import android.os.Looper
 import android.widget.TextView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import ly.anoma.hex.KeyboardFontFile
 import ly.anoma.hex.Profiles
 import ly.anoma.hex.useKernFont
 import ly.anoma.hex.typing.TypingPreferences
@@ -23,10 +24,10 @@ internal enum class StudioPalette(val label: String) {
 internal enum class StudioShape { Grouped, Rounded, Square, Pill }
 internal enum class StudioFont(val label: String) {
     Default("App default"), GoogleSansFlex("Google Sans Flex"), Inter("Inter"), System("System"),
-    Monospace("Monospace"), Serif("Serif");
+    Monospace("Monospace"), Serif("Serif"), Imported("Imported");
 
     companion object {
-        val appFonts = entries.filter { it != Default }
+        val appFonts = entries.filter { it != Default && it != Imported }
         fun appChoice(name: String?) = appFonts.firstOrNull { it.name == name } ?: GoogleSansFlex
     }
 }
@@ -148,7 +149,12 @@ internal object StudioTheme {
         else prefs.edit().putString(profile, style.encode()).apply()
     }
 
-    fun forKeyboard(context: Context) = style(context).withAppFont(TypingPreferences(context).appFont)
+    fun forKeyboard(context: Context): StudioStyle {
+        val appFont = TypingPreferences(context).appFont
+        val style = style(context).withAppFont(appFont)
+        return if (style.font == StudioFont.Imported && KeyboardFontFile.face(context) == null)
+            style.copy(font = appFont) else style
+    }
 
     fun wallpaperColor(context: Context): Int? {
         watchWallpaper(context)

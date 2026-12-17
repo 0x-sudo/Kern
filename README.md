@@ -24,7 +24,7 @@ Android 12+ · ARM64 · No account · No internet permission
 2. Enable Kern in Android’s keyboard settings and select it.
 3. Open **Appearance** to choose a font or **Reach and gestures** to adjust the fit.
 
-**Google Sans Flex** is the default. You can change it for the app and keyboard, or give a profile its own keyboard font.
+**Google Sans Flex** is the default. You can change it for the app and keyboard, or give a profile its own keyboard font. You can also import one trusted TTF or OTF file for the keyboard.
 
 ## Privacy
 

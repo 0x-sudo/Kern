@@ -157,6 +157,9 @@ class HexKeyboard : InputMethodService() {
     }
     /** Labs › Keyboard › Emoji search's index, read the first time a search opens. */
     internal val emojiSearchIndex by lazy { EmojiSearchIndex(assets, words) }
+    private val themeChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, profile ->
+        if (profile == Profiles.active && isInputViewShown) recolor()
+    }
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR ||
@@ -280,6 +283,7 @@ class HexKeyboard : InputMethodService() {
     override fun onCreate() {
         setTheme(R.style.HexIme)
         super.onCreate()
+        getSharedPreferences(StudioTheme.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(themeChanged)
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         PersonalDictionary.preferences(this).registerOnSharedPreferenceChangeListener(dictionaryChanged)
         KeyDesign.prepare(this)
@@ -409,11 +413,7 @@ class HexKeyboard : InputMethodService() {
     private fun recolor() {
         val old = view ?: return
         if (old.colored(feedback.drawnKeyColor) || capture.phase != SpeechPhase.Idle) return
-        old.cancelGestures(); old.reset()
-        setInputView(inputView())
-        if (!isInputViewShown) return
-        engine.configureTyping(keepWord = true); view?.status(capture.phase, idleHint())
-        viewing = true; watchClipboard()
+        rebuildView()
     }
 
     /** The field's type as Hex last started in it: an app can change it in place (restarting the same box). */
@@ -1018,6 +1018,7 @@ class HexKeyboard : InputMethodService() {
     }
     override fun onDestroy() {
         dropKept()
+        getSharedPreferences(StudioTheme.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(themeChanged)
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
         PersonalDictionary.preferences(this).unregisterOnSharedPreferenceChangeListener(dictionaryChanged)
         fieldGeneration++

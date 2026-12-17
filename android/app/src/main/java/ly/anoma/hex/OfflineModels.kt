@@ -21,7 +21,7 @@ import ly.anoma.hex.speech.SpeechPreferences
 import ly.anoma.hex.speech.packTestSamples
 import kotlin.concurrent.thread
 
-private object LocalModelDocument : ActivityResultContracts.OpenDocument() {
+internal object LocalDocument : ActivityResultContracts.OpenDocument() {
     override fun createIntent(context: Context, input: Array<String>): Intent =
         super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
 }
@@ -126,7 +126,7 @@ private fun runModelWork(run: () -> ModelWork) {
     val faster = store == ModelStore.english
     val title = if (faster) R.string.offline_models_parakeet else R.string.offline_models_small
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
-    val picker = rememberLauncherForActivityResult(LocalModelDocument) { uri ->
+    val picker = rememberLauncherForActivityResult(LocalDocument) { uri ->
         if (uri != null) runModelWork {
             val problem = store.importFrom(app, uri)
             if (problem == null && faster) ModelChoiceStore(app).opened()

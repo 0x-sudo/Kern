@@ -9,7 +9,7 @@ Your data
 Settings, learned corrections, dictionary entries, templates and optional clipboard history can include personal information. Keep learning and clipboard history off if you do not want them stored. Android backup and device transfer are excluded. Private mode relies in part on apps correctly identifying sensitive fields.
 
 Files and sharing
-Import only files you trust. Check what a pack contains before applying it. Files you export, text you copy and content you share leave this app’s private storage. The file picker can show other providers, including cloud storage. Use a local folder to keep transfers offline.
+Import only files you trust. Kern stores a private copy of an imported keyboard font. Font files are excluded from settings exports. Remove the copy in Appearance. Check what a pack contains before applying it. Files you export, text you copy and content you share leave this app’s private storage. The file picker can show other providers, including cloud storage. Use a local folder to keep transfers offline.
 
 Removal
 Clear individual categories in Studio or clear app storage in Android settings. Copies in other apps, the Android clipboard, system dictionaries and exported files must be managed separately.

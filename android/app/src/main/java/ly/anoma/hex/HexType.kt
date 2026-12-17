@@ -28,6 +28,7 @@ private val googleSansFlex by lazy { variableFont(R.font.google_sans_flex) }
 private val inter by lazy { variableFont(R.font.inter_variable) }
 
 internal fun StudioFont.family(): FontFamily = when (this) {
+    StudioFont.Imported -> googleSansFlex
     StudioFont.GoogleSansFlex, StudioFont.Default -> googleSansFlex
     StudioFont.Inter -> inter
     StudioFont.System -> FontFamily.Default
@@ -80,6 +81,14 @@ private fun typography(family: FontFamily): Typography {
 // Reuse native faces across fields. Android fills in missing scripts and emoji.
 private val faces = mutableMapOf<Pair<StudioFont, Int>, Typeface>()
 internal fun TextView.useKernFont(weight: Int, font: StudioFont = TypingPreferences(context).appFont) {
+    if (font == StudioFont.Imported) {
+        val imported = KeyboardFontFile.face(context)
+        if (imported != null) {
+            typeface = Typeface.create(imported, weight, false)
+            return
+        }
+        return useKernFont(weight)
+    }
     typeface = faces.getOrPut(font to weight) {
         when (font) {
             StudioFont.System -> Typeface.create(Typeface.DEFAULT, weight, false)

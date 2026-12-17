@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,8 +48,7 @@ internal fun ThemeStudio() {
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
     val typing = remember(context) { TypingPreferences(context) }
-    var profileOverride by rememberSaveable { mutableStateOf<String?>(null) }
-    val profile = profileOverride ?: Profiles.active
+    var profile by rememberSaveable { mutableStateOf(Profiles.active) }
     var style by remember(context, profile) { mutableStateOf(StudioTheme.style(context, profile)) }
     val original = remember(context, profile) { style }
     val wallpaper by StudioTheme.wallpaper.collectAsState()
@@ -61,7 +61,9 @@ internal fun ThemeStudio() {
     var lighting by rememberSaveable { mutableStateOf(StudioLighting.Phone) }
     var state by rememberSaveable { mutableStateOf(StudioPreview.Keys) }
     var appFont by remember(typing) { mutableStateOf(typing.appFont) }
-    val previewStyle = style.copy(enabled = true).withAppFont(appFont)
+    val imported = KeyboardFontFile.face(context)
+    val profileFont = style.font.takeUnless { it == StudioFont.Imported && imported == null } ?: StudioFont.Default
+    val previewStyle = style.copy(enabled = true, font = profileFont).withAppFont(appFont)
     val light = remember(context, configuration) {
         context.createConfigurationContext(Configuration(configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
@@ -90,13 +92,13 @@ internal fun ThemeStudio() {
             typing.appFont = it
             appFont = it
         }
-        StudioChoices("Edit profile", profile, TypingProfile.entries.map { it.name }, { it }) { profileOverride = it }
+        StudioChoices("Edit profile", profile, TypingProfile.entries.map { it.name }, { it }) { profile = it }
         Card {
             Toggle("Use this theme for $profile", if (style.enabled) "Changes apply as you edit." else "Preview only. Turn on to apply changes.", style.enabled) {
                 save(style.copy(enabled = it))
             }
         }
-        if (original != style) Card {
+        if (original != style && (original.font != StudioFont.Imported || imported != null)) Card {
             Entry("Undo changes for $profile", "Restore the appearance from when you opened this profile.", action = { save(original) })
         }
         StudioHeading("Live preview")
@@ -136,7 +138,15 @@ internal fun ThemeStudio() {
         if (style.shape == StudioShape.Rounded)
             StudioSlider("Corner radius", style.radius, 0..24, unit = " dp", update = { style = style.copy(radius = it) }, finish = { save(style) })
         StudioSlider("Key border", style.border, 0..3, unit = " dp", update = { style = style.copy(border = it) }, finish = { save(style) })
-        StudioChoices("Keyboard font for $profile", style.font, StudioFont.entries, { it.label }) { save(style.copy(font = it)) }
+        val fonts = StudioFont.entries.filter { it != StudioFont.Imported || imported != null }
+        StudioChoices("Keyboard font for $profile", profileFont, fonts, { it.label }) { save(style.copy(font = it)) }
+        FontImport(imported != null, select = { save(style.copy(font = StudioFont.Imported)) }, reset = {
+            for (item in TypingProfile.entries) {
+                val saved = StudioTheme.style(context, item.name)
+                if (saved.font == StudioFont.Imported) StudioTheme.save(context, item.name, saved.copy(font = StudioFont.Default))
+            }
+            style = StudioTheme.style(context, profile)
+        })
         StudioChoices("Label weight", style.weight, listOf(0, 400, 500, 600, 700), {
             when (it) { 0 -> "Default"; 400 -> "Regular"; 500 -> "Medium"; 600 -> "Semibold"; else -> "Bold" }
         }) { save(style.copy(weight = it)) }
@@ -177,7 +187,7 @@ private fun <T> StudioChoices(title: String, selected: T, options: List<T>, labe
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in options) {
                 val color = swatch(option)
-                FilterChip(selected = option == selected, onClick = { pick(option) }, label = { Text(label(option)) },
+                FilterChip(selected = option == selected, onClick = { pick(option) }, label = { Text(label(option), fontFamily = (option as? StudioFont)?.family()) },
                     leadingIcon = if (color == null) null else {
                         { Box(Modifier.size(16.dp).background(Color(color), CircleShape)) }
                     })
@@ -407,7 +417,10 @@ private fun StudioPreviewKey(
 
 @Composable
 private fun StudioPreviewText(label: String, ink: Int, style: StudioStyle, size: Int, defaultWeight: Int, isHint: Boolean = false) {
-    val font = style.font.family()
+    val font = if (style.font == StudioFont.Imported) {
+        val face = KeyboardFontFile.face(LocalContext.current)
+        remember(face) { face?.let { FontFamily(it) } } ?: appFontFamily
+    } else style.font.family()
     val weight = if (isHint || style.weight == 0) defaultWeight else style.weight
     Text(label, color = Color(ink), maxLines = 1, overflow = TextOverflow.Clip,
         style = TextStyle(fontFamily = font, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = 1.em))

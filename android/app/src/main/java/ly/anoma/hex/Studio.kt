@@ -45,7 +45,7 @@ private data class Section(val name: String, val hint: String, val tags: String 
 private const val REACH = "Reach and gestures"
 private const val APPEARANCE = "Appearance"
 private val reach = Section(REACH, "One-handed mode, split keys and cursor control", "one hand split floating trackpad cursor space drag motor")
-private val appearance = Section(APPEARANCE, "Fonts, colors, key shapes and vibration", "dark theme high contrast bigger keys font size haptics oled google sans flex inter monospace serif typeface")
+private val appearance = Section(APPEARANCE, "Fonts, colors, key shapes and vibration", "dark theme high contrast bigger keys font size haptics oled google sans flex inter monospace serif typeface import ttf otf")
 
 @Composable
 internal fun StudioShortcutRows(open: (String) -> Unit) {
