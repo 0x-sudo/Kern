@@ -176,14 +176,19 @@ internal class TrackpadCursor(before: String, selected: String, after: String, o
     private val offset = origin - before.length
     private var caret = before.length + selected.length
     private var anchor = before.length
+    private var initialSelection = selected.isNotEmpty()
     private var selecting = false
     private var preferredColumn = -1
     val start get() = offset + anchor
     val end get() = offset + caret
 
     fun move(dx: Int, dy: Int, select: Boolean, byWord: Boolean): Boolean {
+        if (dx == 0 && dy == 0) return false
         val old = caret
         val oldAnchor = anchor
+        // Match a horizontal Space slide: left starts at the beginning of the selection.
+        if (initialSelection && !select && (dy < 0 || dy == 0 && dx < 0)) caret = anchor
+        initialSelection = false
         if (select && !selecting) anchor = caret
         selecting = select
         if (dy != 0) {

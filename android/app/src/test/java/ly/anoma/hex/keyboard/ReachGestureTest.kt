@@ -20,11 +20,40 @@ class ReachGestureTest {
         assertEquals(ReachBounds(600, 0, 0), ReachPreferences.bounds(ReachMode.Floating, 1000, 0, ReachCalibration(), 1f, 400))
     }
 
+    @Test fun dockedModeCanSwitchHandsWithoutChangingOtherModes() {
+        assertEquals(ReachMode.Right, ReachMode.Left.otherHand)
+        assertEquals(ReachMode.Left, ReachMode.Right.otherHand)
+        assertNull(ReachMode.Full.otherHand)
+        assertNull(ReachMode.Floating.otherHand)
+        assertNull(ReachMode.Split.otherHand)
+    }
+
+    @Test fun narrowWindowsWidenKeysBeforeDroppingTheSplitGap() {
+        val calibration = ReachCalibration(.64f, .08f)
+        assertEquals(ReachBounds(24, 36, 0),
+            ReachPreferences.bounds(ReachMode.Left, 300, 42, calibration, .5f, minimumKeysWidth = 240))
+        assertEquals(ReachBounds(36, 24, 0),
+            ReachPreferences.bounds(ReachMode.Right, 300, 42, calibration, .5f, minimumKeysWidth = 240))
+        assertEquals(ReachBounds(9, 9, 42),
+            ReachPreferences.bounds(ReachMode.Split, 300, 42, calibration, .5f, minimumKeysWidth = 240))
+        assertEquals(ReachBounds(0, 0, 0),
+            ReachPreferences.bounds(ReachMode.Floating, 220, 0, calibration, .5f, minimumKeysWidth = 240))
+    }
+
     @Test fun thumbPracticeKeepsOnTargetGeometryAndSuggestsAMoveForAnOffsetSpaceTap() {
         val taps = ReachCalibration.targets.copyOf()
         assertEquals(ReachCalibration(), ReachCalibration.from(taps, ReachMode.Left))
         taps[2] += .08f
         assertTrue(ReachCalibration.from(taps, ReachMode.Right).space > 0f)
+    }
+
+    @Test fun thumbPracticeCanUseTapsThatFallShortOfTheFarTargets() {
+        val taps = ReachCalibration.targets.copyOf()
+        taps[1] = .48f
+        assertEquals(.64f, ReachCalibration.from(taps, ReachMode.Left).width, .0001f)
+        taps[1] = ReachCalibration.targets[1]
+        taps[0] = .52f
+        assertEquals(.64f, ReachCalibration.from(taps, ReachMode.Right).width, .0001f)
     }
 
     @Test fun trackpadMovesAcrossLinesAndKeepsTheColumnAfterAShortLine() {
@@ -37,6 +66,19 @@ class ReachGestureTest {
         assertTrue(cursor.move(-1, 0, select = true, byWord = true))
         assertEquals(8, cursor.start)
         assertEquals(9, cursor.end)
+    }
+
+    @Test fun trackpadMovesFromTheNearEdgeOfAnExistingSelection() {
+        val left = TrackpadCursor("ab", "cat", "de", 2)
+        assertFalse(left.move(0, 0, select = false, byWord = false))
+        assertTrue(left.move(-1, 0, select = false, byWord = false))
+        assertEquals(1, left.start)
+        assertEquals(1, left.end)
+
+        val right = TrackpadCursor("ab", "cat", "de", 2)
+        assertTrue(right.move(1, 0, select = false, byWord = false))
+        assertEquals(6, right.start)
+        assertEquals(6, right.end)
     }
 
     @Test fun sensitivityAndMotorFilteringChangeTheTravelRequiredForAStep() {

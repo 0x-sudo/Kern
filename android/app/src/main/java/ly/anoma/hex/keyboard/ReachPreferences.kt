@@ -6,7 +6,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 internal enum class ReachMode(val label: String) {
-    Full("Full width"), Left("Left hand"), Right("Right hand"), Floating("Floating"), Split("Split")
+    Full("Full width"), Left("Left hand"), Right("Right hand"), Floating("Floating"), Split("Split");
+
+    val otherHand: ReachMode?
+        get() = when (this) {
+            Left -> Right
+            Right -> Left
+            else -> null
+        }
 }
 
 internal data class ReachCalibration(val width: Float = .76f, val inset: Float = 0f, val space: Float = 0f) {
@@ -43,12 +50,17 @@ internal class ReachPreferences(context: Context, landscape: Boolean) {
     var splitGap: Float
         get() = float("gap", 42f, 18f, 100f)
         set(value) { store.edit().putFloat("gap$suffix", value).apply() }
-    var floatingX: Float
+    val floatingX: Float
         get() = float("floating_x", .5f, 0f, 1f)
-        set(value) { store.edit().putFloat("floating_x$suffix", value).apply() }
-    var floatingY: Float
+    val floatingY: Float
         get() = float("floating_y", 1f, 0f, 1f)
-        set(value) { store.edit().putFloat("floating_y$suffix", value).apply() }
+
+    fun moveFloating(x: Float, y: Float) {
+        store.edit().putFloat("floating_x$suffix", x).putFloat("floating_y$suffix", y).apply()
+    }
+
+    fun resetFloating() = moveFloating(.5f, 1f)
+
     var sensitivity: Float
         get() = float("sensitivity", 1f, .5f, 2f)
         set(value) { store.edit().putFloat("sensitivity$suffix", value).apply() }
@@ -86,16 +98,19 @@ internal class ReachPreferences(context: Context, landscape: Boolean) {
 
     companion object {
         fun bounds(mode: ReachMode, width: Int, gap: Int, calibration: ReachCalibration, floatingX: Float,
-                   floatingLimit: Int = Int.MAX_VALUE): ReachBounds {
+                   floatingLimit: Int = Int.MAX_VALUE, minimumKeysWidth: Int = 0): ReachBounds {
             if (mode == ReachMode.Full) return ReachBounds(0, 0, 0)
+            val minWidth = minimumKeysWidth.coerceIn(0, width)
             val inset = (calibration.inset * width).roundToInt()
             if (mode == ReachMode.Split) {
-                val edge = maxOf(inset, (width * (.76f - calibration.width).coerceAtLeast(0f) / 2).roundToInt())
-                return ReachBounds(edge, edge, gap.coerceIn(0, (width - 2 * edge) / 4))
+                val desiredEdge = maxOf(inset, (width * (.76f - calibration.width).coerceAtLeast(0f) / 2).roundToInt())
+                val usedGap = gap.coerceIn(0, minOf((width - 2 * desiredEdge) / 4, width - minWidth))
+                val edge = desiredEdge.coerceAtMost((width - minWidth - usedGap) / 2)
+                return ReachBounds(edge, edge, usedGap)
             }
             val compact = if (mode == ReachMode.Floating) minOf((width * minOf(.76f, calibration.width)).roundToInt(), floatingLimit)
                 else (width * calibration.width).roundToInt()
-            val free = width - compact
+            val free = width - compact.coerceAtLeast(minWidth)
             val left = when (mode) {
                 ReachMode.Left -> inset
                 ReachMode.Right -> free - inset
