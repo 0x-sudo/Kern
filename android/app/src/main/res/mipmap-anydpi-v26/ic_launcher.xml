@@ -1,6 +1,6 @@
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/launcher_background" />
-    <foreground><inset android:drawable="@drawable/kern_mark" android:inset="26%" /></foreground>
+    <foreground><inset android:drawable="@drawable/kern_mark" android:inset="23%" /></foreground>
     <!-- Android 13+ themed icons tint this layer; kern_mark is already single-colour. -->
-    <monochrome><inset android:drawable="@drawable/kern_mark" android:inset="26%" /></monochrome>
+    <monochrome><inset android:drawable="@drawable/kern_mark" android:inset="23%" /></monochrome>
 </adaptive-icon>

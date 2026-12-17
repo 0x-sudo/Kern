@@ -1,0 +1,3 @@
+<resources>
+    <item type="drawable" name="kern_mark">@drawable/ic_keyboard_bold</item>
+</resources>
