@@ -65,11 +65,15 @@ internal class KeyPaints(
     val studio: StudioStyle,
     private val dark: Boolean,
     private val wallpaper: Int?,
+    private val system: ExpressivePalette? = null,
     resource: (Int) -> Int,
 ) {
     constructor(context: Context, color: KeyColor, studio: StudioStyle = StudioTheme.forKeyboard(context)) : this(
         color, studio, context.resources.configuration.studioDark(),
         if (studio.effectivePalette == StudioPalette.Wallpaper) StudioTheme.wallpaperColor(context) else null,
+        if (studio.effectivePalette == StudioPalette.System && color == KeyColor.Automatic)
+            context.resources.configuration.studioDark().let { systemColors(context, it).keyboardPalette(it) }
+        else null,
         context::getColor,
     )
 
@@ -79,38 +83,39 @@ internal class KeyPaints(
     private val mode = studio.effectivePalette
     private val custom = if (mode == StudioPalette.Custom) studio.colors else emptyMap()
     private val set = color.keys.takeIf { mode == StudioPalette.System }
-    private val palette = if (set == null) expressivePalette(mode, dark, wallpaper) else null
+    private val palette = when {
+        set != null -> null
+        mode == StudioPalette.System && system != null -> system
+        else -> expressivePalette(mode, dark, wallpaper)
+    }
     val expressive = palette != null
 
     val background = palette?.background ?: custom[StudioColor.Background] ?: when (mode) {
-        StudioPalette.Oled, StudioPalette.Contrast -> Color.BLACK
+        StudioPalette.Oled -> Color.BLACK
         else -> resource(R.color.keyboard)
     }
     val key = palette?.key ?: custom[StudioColor.Key] ?: when (mode) {
         StudioPalette.Oled -> 0xFF171717.toInt()
-        StudioPalette.Contrast -> Color.BLACK
         else -> set?.keyFill ?: resource(R.color.key)
     }
     val modifier = palette?.modifier ?: custom[StudioColor.Modifier] ?: when (mode) {
         StudioPalette.Oled -> 0xFF292929.toInt()
-        StudioPalette.Contrast -> 0xFF242424.toInt()
         else -> set?.keyFill ?: resource(R.color.modifier)
     }
     val pressed = palette?.primary ?: custom[StudioColor.Pressed] ?: when (mode) {
-        StudioPalette.Oled, StudioPalette.Contrast -> 0xFF404040.toInt()
+        StudioPalette.Oled -> 0xFF404040.toInt()
         else -> set?.keyPressedFill ?: resource(R.color.pressed)
     }
     val ink = palette?.ink ?: custom[StudioColor.Ink] ?: when (mode) {
-        StudioPalette.Oled, StudioPalette.Contrast -> Color.WHITE
+        StudioPalette.Oled -> Color.WHITE
         else -> set?.ink ?: resource(R.color.ink)
     }
     val quiet = palette?.let { studioBlend(ink, key, .16) } ?: custom[StudioColor.Hint] ?: when (mode) {
-        StudioPalette.Oled, StudioPalette.Contrast -> 0xFFDEDEDE.toInt()
+        StudioPalette.Oled -> 0xFFDEDEDE.toInt()
         StudioPalette.System -> set?.quiet ?: resource(R.color.quiet)
         else -> ink
     }
     val border = custom[StudioColor.Border] ?: when (mode) {
-        StudioPalette.Contrast -> 0xFFF5DE69.toInt()
         StudioPalette.Oled -> 0xFF828282.toInt()
         else -> studioBlend(background, studioInk(background), .53)
     }
@@ -121,7 +126,6 @@ internal class KeyPaints(
 
     val popup = palette?.key ?: custom[StudioColor.Popup] ?: when (mode) {
         StudioPalette.Oled -> 0xFF202020.toInt()
-        StudioPalette.Contrast -> Color.BLACK
         else -> set?.bubbleFill ?: resource(R.color.sheet)
     }
     val popupInk = palette?.ink ?: custom[StudioColor.PopupInk] ?: if (mode == StudioPalette.System) ink else studioInk(popup)
@@ -132,7 +136,6 @@ internal class KeyPaints(
 
     val strip = custom[StudioColor.Strip] ?: when (mode) {
         StudioPalette.Oled -> 0xFF101010.toInt()
-        StudioPalette.Contrast -> Color.BLACK
         else -> background
     }
     private val legacySystem = mode == StudioPalette.System && !expressive
@@ -142,7 +145,7 @@ internal class KeyPaints(
     val stripPressed = if (legacySystem) resource(R.color.pressed) else studioBlend(strip, stripInk, .18)
     val stripRule = if (legacySystem) resource(R.color.rule) else studioBlend(strip, stripInk, .35)
     val swipeColor = custom[StudioColor.Swipe] ?: when (mode) {
-        StudioPalette.Oled, StudioPalette.Contrast -> 0xFFF5DE69.toInt()
+        StudioPalette.Oled -> 0xFFF5DE69.toInt()
         else -> palette?.let { p ->
             p.primary.takeIf { minOf(studioContrast(it, key), studioContrast(it, modifier), studioContrast(it, background)) >= 3 } ?: ink
         }
@@ -158,6 +161,9 @@ internal class KeyPaints(
     val onPrimary = if (actionFill == null) modifierInk else actionInk
     val accent = palette?.accent ?: primary
     val onAccent = palette?.onAccent ?: onPrimary
+
+    fun systemColorsChanged(context: Context): Boolean =
+        system != null && system != systemColors(context, dark).keyboardPalette(dark)
 
     fun studioIsCurrent(context: Context): Boolean =
         dark == context.resources.configuration.studioDark() && studio == StudioTheme.forKeyboard(context) &&

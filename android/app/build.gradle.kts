@@ -103,7 +103,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 6
-        versionName = "0.2.3"
+        versionName = "0.2.4"
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
         // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
@@ -187,7 +187,7 @@ android {
 
 androidComponents {
     onVariants(selector().withBuildType("offline")) { variant ->
-        variant.outputs.forEach { it.versionCode.set(7) }
+        variant.outputs.forEach { it.versionCode.set(8) }
     }
     onVariants(selector().withBuildType("preview")) { variant ->
         val name = "${android.defaultConfig.versionName}-preview.$previewBuild"
@@ -199,10 +199,9 @@ kotlin.compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget
 tasks.matching { it.name in setOf("packageRelease", "packageReleaseBundle", "signReleaseBundle", "bundleRelease", "assembleRelease") }
     .configureEach { dependsOn(requireUploadKey) }
 tasks.matching { it.name in setOf("packagePreview", "assemblePreview") }.configureEach { dependsOn(requirePreviewKey) }
-// Bundle both fonts so the keyboard never needs a font provider.
+// Bundle Google Sans Flex so the keyboard never needs a font provider.
 val verifyFonts by tasks.registering {
     val fonts = mapOf(
-        "inter_variable" to "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
         "google_sans_flex" to "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba",
     ).mapKeys { file("src/main/res/font/${it.key}.ttf") }
     inputs.files(fonts.keys)

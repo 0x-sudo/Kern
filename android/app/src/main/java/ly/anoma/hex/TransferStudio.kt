@@ -336,7 +336,7 @@ private fun transferDesignDescription(design: TransferDesign, value: Any?): Stri
                 buildString {
                     appendLine("${style.palette.label} · ${if (style.enabled) "On" else "Off"}")
                     appendLine("${style.shape.name}; radius ${style.radius}; border ${style.border}")
-                    appendLine("Font ${style.font.name}; label size ${style.labelPercent}%; weight ${style.weight}")
+                    appendLine("Label size ${style.labelPercent}%; weight ${style.weight}")
                     appendLine("Hints ${if (style.hints) "on" else "off"}; hint size ${style.hintPercent}%; bold ${style.boldHints}")
                     appendLine("Strip size ${style.stripSize}; reduced motion ${style.reducedMotion}")
                     appendLine("Silent touch ${style.silent}; vibration strength ${style.intensity}")

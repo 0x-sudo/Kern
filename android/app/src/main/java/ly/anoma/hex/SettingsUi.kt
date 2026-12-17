@@ -16,10 +16,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
@@ -30,60 +31,39 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import ly.anoma.hex.keyboard.expressivePalette
+import ly.anoma.hex.keyboard.systemColors
 import ly.anoma.hex.speech.SpeechPhase
 
 private val LocalSettingsColors = staticCompositionLocalOf<ColorScheme?> { null }
 
 @Composable
 internal fun ExpressiveSettingsTheme(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val configuration = LocalConfiguration.current
     val dark = isSystemInDarkTheme()
-    val palette = expressivePalette(dark)
-    val deck = Color(palette.background)
-    val background = if (dark) lerp(deck, Color.Black, 0.30f) else lerp(deck, Color.White, 0.76f)
-    val key = Color(palette.key)
-    val group = if (dark) key else lerp(key, deck, 0.52f)
-    val ink = Color(palette.ink)
-    val dim = lerp(ink, background, 0.24f)
-    val modifier = Color(palette.modifier)
-    val modifierInk = Color(palette.modifierInk)
-    val primary = Color(palette.primary)
-    val onPrimary = Color(palette.onPrimary)
-    val accent = Color(palette.accent)
-    val onAccent = Color(palette.onAccent)
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    val colors = base.copy(
-        primary = primary, onPrimary = onPrimary, primaryContainer = modifier, onPrimaryContainer = modifierInk,
-        secondary = ink, onSecondary = key, secondaryContainer = modifier, onSecondaryContainer = modifierInk,
-        tertiary = ink, onTertiary = key, tertiaryContainer = accent, onTertiaryContainer = onAccent,
-        background = background, onBackground = ink, surface = background, onSurface = ink,
-        surfaceVariant = deck, onSurfaceVariant = dim, surfaceTint = primary,
-        surfaceDim = deck, surfaceBright = key, surfaceContainerLowest = background,
-        surfaceContainerLow = lerp(background, key, 0.5f), surfaceContainer = group,
-        surfaceContainerHigh = lerp(key, modifier, 0.3f), surfaceContainerHighest = modifier,
-        outline = lerp(ink, background, 0.48f), outlineVariant = lerp(ink, background, 0.80f),
-        inverseSurface = ink, inverseOnSurface = key, inversePrimary = modifier,
-    )
+    val colors = remember(context, configuration, dark) { systemColors(context, dark) }
     CompositionLocalProvider(LocalSettingsColors provides colors, LocalContentColor provides colors.onSurface) {
-        MaterialTheme(colorScheme = colors, typography = kernTypography(), content = content)
+        KernMaterialTheme(colors, content)
     }
 }
 
 @Composable
 internal fun Label(text: String, size: Int = 16, weight: FontWeight = FontWeight.Normal,
-                   muted: Boolean = false, inverted: Boolean = false, lines: Int = 1, mod: Modifier = Modifier) {
+                   muted: Boolean = false, inverted: Boolean = false, lines: Int = 1, mod: Modifier = Modifier,
+                   align: TextAlign = TextAlign.Unspecified) {
     val colors = LocalSettingsColors.current
     val color = when {
-        inverted -> colorResource(R.color.page)
+        inverted -> colors?.onPrimary ?: colorResource(R.color.page)
         colors != null -> if (muted) colors.onSurfaceVariant else colors.onSurface
         else -> colorResource(if (muted) R.color.quiet else R.color.ink)
     }
     BasicText(text, mod, style = TextStyle(fontFamily = appFontFamily, fontWeight = weight, fontSize = size.sp,
-        lineHeight = (size + 5).sp, color = color), maxLines = lines, overflow = TextOverflow.Ellipsis)
+        lineHeight = (size + 5).sp, color = color, textAlign = align), maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
@@ -96,7 +76,7 @@ internal fun SettingsHeading(text: String, mod: Modifier = Modifier) {
 internal fun SettingsMark() {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
-        Icon(painterResource(R.drawable.kern_mark), null, Modifier.padding(10.dp).size(22.dp))
+        Icon(painterResource(R.drawable.kern_mark), null, Modifier.padding(12.dp).size(24.dp))
     }
 }
 
@@ -104,7 +84,7 @@ internal fun SettingsMark() {
 internal fun SettingsBackButton(back: () -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     IconButton(onClick = back) {
-        Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back),
+        Icon(painterResource(LocalIcons.current.back), stringResource(R.string.back),
             Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }, tint = MaterialTheme.colorScheme.onBackground)
     }
 }
@@ -118,7 +98,7 @@ internal fun Action(text: String, onClick: () -> Unit) {
 @Composable
 internal fun Card(mod: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalSettingsColors.current
-    Column(mod.fillMaxWidth().clip(RoundedCornerShape(if (colors == null) 14.dp else 24.dp))
+    Column(mod.fillMaxWidth().clip(RoundedCornerShape(if (colors == null) 14.dp else 20.dp))
         .background(colors?.surfaceContainer ?: colorResource(R.color.sheet)), content = content)
 }
 
@@ -140,7 +120,8 @@ private fun RowScope.RowTitle(title: String, note: String?, noteLines: Int, titl
 
 @Composable
 internal fun Entry(title: String, note: String? = null, value: String = "›", action: (() -> Unit)? = null,
-                   titleLines: Int = Int.MAX_VALUE, noteLines: Int = Int.MAX_VALUE, selected: Boolean? = null) {
+                   titleLines: Int = Int.MAX_VALUE, noteLines: Int = Int.MAX_VALUE, selected: Boolean? = null,
+                   sample: (@Composable () -> Unit)? = null) {
     val colors = LocalSettingsColors.current
     val interaction = when {
         action == null -> Modifier
@@ -152,12 +133,15 @@ internal fun Entry(title: String, note: String? = null, value: String = "›", a
         .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RowTitle(title, note, noteLines, titleLines)
+        sample?.invoke()
         if (selected == true) {
-            Icon(painterResource(R.drawable.ic_check), null, Modifier.size(20.dp),
+            Icon(painterResource(LocalIcons.current.check), null, Modifier.size(20.dp),
                 tint = colors?.onPrimaryContainer ?: colorResource(R.color.ink))
+        } else if (sample != null) {
+            Spacer(Modifier.size(20.dp))
         } else if (selected == null && action != null && value.isNotEmpty()) {
-            val trailing = if (value == "›" || value == "↗") Modifier.clearAndSetSemantics {} else Modifier.weight(0.55f, fill = false)
-            Label(value, muted = true, size = if (value == "›") 24 else 14, lines = 3, mod = trailing)
+            val trailing = if (value == "›" || value == "↗") Modifier.clearAndSetSemantics {} else Modifier.weight(0.65f)
+            Label(value, muted = true, size = if (value == "›") 24 else 14, lines = Int.MAX_VALUE, mod = trailing, align = TextAlign.End)
         }
     }
 }
@@ -166,7 +150,7 @@ internal fun Entry(title: String, note: String? = null, value: String = "›", a
 internal fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean = true,
                     noteLines: Int = Int.MAX_VALUE, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = change)
-        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 10.dp),
+        .heightIn(min = 56.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RowTitle(title, note, noteLines, Int.MAX_VALUE)
         if (LocalSettingsColors.current != null) {

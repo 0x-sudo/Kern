@@ -1,23 +1,17 @@
 package ly.anoma.hex.keyboard
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioThemeTest {
-    @Test fun `font defaults follow the app unless a profile explicitly overrides them`() {
-        for (saved in listOf(null, "unknown", "Default")) {
+    @Test fun `only two built in fonts and a local import are supported`() {
+        assertEquals(listOf("Google Sans Flex", "System", "Imported"), StudioFont.entries.map { it.label })
+        for (saved in listOf(null, "unknown", "Default", "Inter", "Serif", "Monospace")) {
             assertEquals(StudioFont.GoogleSansFlex, StudioFont.appChoice(saved))
         }
-        for (font in StudioFont.appFonts) {
-            assertEquals(font, StudioFont.appChoice(font.name))
-            assertEquals(font, StudioStyle(enabled = true).withAppFont(font).font)
-            val explicit = StudioStyle(enabled = true, font = StudioFont.Inter)
-            assertEquals(StudioFont.Inter, explicit.withAppFont(font).font)
-            assertEquals(font, explicit.copy(enabled = false).withAppFont(font).font)
-        }
+        for (font in StudioFont.entries) assertEquals(font, StudioFont.appChoice(font.name))
     }
 
     @Test fun `hex colors are validated and normalized as opaque`() {
@@ -38,29 +32,6 @@ class StudioThemeTest {
         assertEquals(1.0, studioContrast(0x00FFFFFF, black), 0.001)
         assertEquals(white, studioInk(0xFF303030.toInt()))
         assertEquals(black, studioInk(0xFFE5E8EC.toInt()))
-    }
-
-    @Test fun `access preset changes reading controls and keeps feedback and custom colors`() {
-        val custom = StudioStyle(
-            colors = mapOf(StudioColor.Key to 0xFF223344.toInt()),
-            silent = true,
-            intensity = 35,
-            patterns = mapOf(StudioCue.Cursor to StudioPulse.Tick),
-        )
-        assertFalse(custom.enabled)
-        assertEquals(7f, custom.copy(shape = StudioShape.Pill).radius(7f), 0f)
-        val access = custom.applyAccessPreset()
-        assertTrue(access.enabled)
-        assertEquals(StudioPalette.Contrast, access.palette)
-        assertTrue(access.labelPercent > custom.labelPercent)
-        assertTrue(access.hints && access.boldHints && access.reducedMotion)
-        assertEquals(2, access.border)
-        assertEquals(8f, access.radius(7f), 0f)
-        assertEquals(0f, access.copy(shape = StudioShape.Square).radius(7f), 0f)
-        assertEquals(custom.colors, access.colors)
-        assertEquals(custom.patterns, access.patterns)
-        assertEquals(custom.intensity, access.intensity)
-        assertTrue(access.silent)
     }
 
     @Test fun `grouped is the default and disabling Studio only suspends the saved shape`() {

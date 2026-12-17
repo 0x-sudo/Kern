@@ -4,7 +4,7 @@ import kotlin.math.log10
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Labs › Keyboard › Key click volume (#3005): the slider's percent as the level the click is played at. */
+/** Keyboard › Key click volume (#3005): the slider's percent as the level the click is played at. */
 class KeyClickTest {
     private fun db(percent: Int) = 20 * log10(KeyClick.scalar(percent))
 

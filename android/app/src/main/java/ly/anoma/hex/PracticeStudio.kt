@@ -19,7 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -238,7 +238,7 @@ private fun PracticeKeys(
 ) {
     val onRead by rememberUpdatedState(read)
     BoxWithConstraints(
-        Modifier.fillMaxWidth().background(colorResource(R.color.keyboard), RoundedCornerShape(12.dp))
+        Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainer, RoundedCornerShape(12.dp))
             .pointerInput(turn, target, swipe) {
                 fun point(p: Offset) = KeyPoint(
                     p.x.toDouble() / size.width * PracticeBoardGeometry.WIDTH,
@@ -280,7 +280,7 @@ private fun PracticeKeys(
                             onClick { directTap(char); true }
                         }.focusable()
                         Box(Modifier.width(keyWidth).height(52.dp).then(access).padding(2.dp)
-                            .background(colorResource(if (highlighted) R.color.ink else R.color.key), RoundedCornerShape(6.dp)),
+                            .background(if (highlighted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest, RoundedCornerShape(6.dp)),
                             contentAlignment = Alignment.Center) {
                             Label(char.uppercaseChar().toString(), size = 14, inverted = highlighted)
                         }

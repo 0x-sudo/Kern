@@ -56,6 +56,22 @@ class KeyboardAuditFixesTest {
         override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 
+    @Test fun keySoundsStartQuietAndExplicitMuteWinsOverCustomVolume() {
+        val prefs = MemoryPrefs()
+        val typing = TypingPreferences(prefs)
+        assertFalse(typing.keySounds)
+        typing.keyClickVolume = true
+        assertTrue(typing.keySounds)
+        typing.keySounds = false
+        assertFalse(TypingPreferences(prefs).keySounds)
+        assertTrue(typing.keyClickVolume)
+        assertTrue(typing.haptics)
+        typing.haptics = false
+        typing.keySounds = true
+        assertTrue(typing.keySounds)
+        assertFalse(typing.haptics)
+    }
+
     /** Simulates an Android InputConnection whose selection updates and surrounding-text visibility can lag behind commits. */
     private class FakeEditor(
         initial: String = "",

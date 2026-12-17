@@ -6,6 +6,7 @@ import android.graphics.Typeface
 import android.graphics.fonts.Font as NativeFont
 import android.graphics.fonts.FontFamily as NativeFontFamily
 import android.widget.TextView
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import ly.anoma.hex.keyboard.SolarStyle
 import ly.anoma.hex.keyboard.StudioFont
 import ly.anoma.hex.typing.TypingPreferences
 
@@ -25,34 +27,32 @@ private fun variableFont(resource: Int) = FontFamily(*listOf(400, 450, 500, 550,
 }.toTypedArray())
 
 private val googleSansFlex by lazy { variableFont(R.font.google_sans_flex) }
-private val inter by lazy { variableFont(R.font.inter_variable) }
-
-internal fun StudioFont.family(): FontFamily = when (this) {
-    StudioFont.Imported -> googleSansFlex
-    StudioFont.GoogleSansFlex, StudioFont.Default -> googleSansFlex
-    StudioFont.Inter -> inter
-    StudioFont.System -> FontFamily.Default
-    StudioFont.Monospace -> FontFamily.Monospace
-    StudioFont.Serif -> FontFamily.Serif
-}
+internal fun StudioFont.family(): FontFamily =
+    if (this == StudioFont.System) FontFamily.Default else googleSansFlex
 
 internal val appFontFamily: FontFamily?
     @Composable get() = MaterialTheme.typography.bodyLarge.fontFamily
 
+internal val LocalIcons = staticCompositionLocalOf { SolarStyle.BoldDuotone }
+
 @Composable
-internal fun kernTypography(): Typography {
+internal fun KernMaterialTheme(colors: ColorScheme, content: @Composable () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("typing", Context.MODE_PRIVATE) }
     val typing = remember(prefs) { TypingPreferences(prefs) }
     var font by remember(typing) { mutableStateOf(typing.appFont) }
+    var icons by remember(typing) { mutableStateOf(typing.icons) }
     DisposableEffect(prefs) {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == TypingPreferences.ICONS || key == null) icons = typing.icons
             if (key == TypingPreferences.APP_FONT || key == null) font = typing.appFont
         }
         prefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    return remember(font) { typography(font.family()) }
+    CompositionLocalProvider(LocalIcons provides icons) {
+        MaterialTheme(colorScheme = colors, typography = remember(font) { typography(font.family()) }, content = content)
+    }
 }
 
 private fun typography(family: FontFamily): Typography {
@@ -83,20 +83,15 @@ private val faces = mutableMapOf<Pair<StudioFont, Int>, Typeface>()
 internal fun TextView.useKernFont(weight: Int, font: StudioFont = TypingPreferences(context).appFont) {
     if (font == StudioFont.Imported) {
         val imported = KeyboardFontFile.face(context)
-        if (imported != null) {
-            typeface = Typeface.create(imported, weight, false)
-            return
-        }
-        return useKernFont(weight)
+        typeface = if (imported == null) Typeface.create(Typeface.DEFAULT, weight, false)
+            else Typeface.create(imported, weight, false)
+        return
     }
     typeface = faces.getOrPut(font to weight) {
         when (font) {
             StudioFont.System -> Typeface.create(Typeface.DEFAULT, weight, false)
-            StudioFont.Monospace -> Typeface.create(Typeface.MONOSPACE, weight, false)
-            StudioFont.Serif -> Typeface.create(Typeface.SERIF, weight, false)
             else -> {
-                val resource = if (font == StudioFont.Inter) R.font.inter_variable else R.font.google_sans_flex
-                val face = NativeFont.Builder(resources, resource).setWeight(weight)
+                val face = NativeFont.Builder(resources, R.font.google_sans_flex).setWeight(weight)
                     .setFontVariationSettings("'wght' $weight, 'opsz' 14").build()
                 Typeface.CustomFallbackBuilder(NativeFontFamily.Builder(face).build()).setSystemFallback("sans-serif").build()
             }

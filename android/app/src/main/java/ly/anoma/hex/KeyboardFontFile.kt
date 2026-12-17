@@ -104,7 +104,7 @@ internal fun FontImport(installed: Boolean, select: () -> Unit, reset: () -> Uni
     if (confirm) AlertDialog(
         onDismissRequest = { confirm = false },
         title = { Text("Remove imported font?") },
-        text = { Text("Profiles using the font will switch to the app font. The original file stays on your device.") },
+        text = { Text("This removes Kern’s copy only. If selected, it will be replaced by Google Sans Flex.") },
         confirmButton = { TextButton(onClick = {
             confirm = false
             if (KeyboardFontFile.remove(context)) reset() else message = "Couldn’t remove the font."
@@ -113,7 +113,7 @@ internal fun FontImport(installed: Boolean, select: () -> Unit, reset: () -> Uni
     )
     Card {
         if (installed) {
-            Entry("Remove imported font", "Kern stores one font for all profiles.", action = { confirm = true })
+            Entry("Remove imported font", "Only the private copy will be erased.", action = { confirm = true })
         } else {
             Entry(if (busy) "Checking font…" else "Import a keyboard font",
                 "Choose a trusted TTF or OTF file up to 8 MB. Kern keeps a private copy.",

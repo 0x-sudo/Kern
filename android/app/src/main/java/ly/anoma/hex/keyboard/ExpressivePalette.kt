@@ -1,5 +1,27 @@
 package ly.anoma.hex.keyboard
 
+import android.content.Context
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.ui.graphics.toArgb
+
+internal fun systemColors(context: Context, dark: Boolean): ColorScheme =
+    if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+
+internal fun ColorScheme.keyboardPalette(dark: Boolean) = ExpressivePalette(
+    background = (if (dark) surfaceContainerLow else surfaceContainerHigh).toArgb(),
+    key = (if (dark) surfaceContainerHigh else surfaceContainerLowest).toArgb(),
+    ink = onSurface.toArgb(),
+    modifier = primaryContainer.toArgb(),
+    modifierInk = onPrimaryContainer.toArgb(),
+    primary = primary.toArgb(),
+    onPrimary = onPrimary.toArgb(),
+    accent = tertiary.toArgb(),
+    onAccent = onTertiary.toArgb(),
+    spaceFill = secondaryContainer.toArgb(),
+)
+
 internal data class ExpressivePalette(
     val background: Int,
     val key: Int,
@@ -13,7 +35,7 @@ internal data class ExpressivePalette(
     val spaceFill: Int,
 )
 
-/** Lagoon is the shared keyboard and app default. */
+/** Lagoon is the fallback for previews without Android resources. */
 internal fun expressivePalette(dark: Boolean): ExpressivePalette =
     palettes.getValue(StudioPalette.Lagoon).inMode(dark)
 

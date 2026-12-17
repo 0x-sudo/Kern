@@ -163,7 +163,7 @@ class HexKeyboard : InputMethodService() {
     private val typingChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         if (key == TypingPreferences.SUGGEST_SWEAR_WORDS) engine.swearWordsChanged()
         if (key == TypingPreferences.KEY_COLORS || key == TypingPreferences.KEY_COLOR ||
-            key == TypingPreferences.APP_FONT) recolor()
+            key == TypingPreferences.APP_FONT || key == TypingPreferences.ICONS) recolor()
         if (key == TypingPreferences.NUMBER_ROW) engine.numberRowChanged()
         if (key == TypingPreferences.SWIFTKEY_LAYOUT) engine.swiftKeyLayoutChanged()
         if (key == TypingPreferences.COMPACT_GERMAN) engine.compactGermanChanged()
@@ -302,7 +302,9 @@ class HexKeyboard : InputMethodService() {
         super.onConfigurationChanged(newConfig)
         matchNavigationBar()
         // A keyboard attached or folded away, or Android's "Show on-screen keyboard" changed: the strip or the keys.
-        if (view != null && compactShown != hardwareStrip()) rebuildView()
+        val current = view ?: return
+        if (compactShown != hardwareStrip() || !current.colored(feedback.drawnKeyColor) ||
+            current.paints.systemColorsChanged(this)) rebuildView()
     }
 
     /** The strip and the keys swapped while the same field stays open ([KeyboardView] built again at once). */

@@ -6,7 +6,6 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.DisplayMetrics
@@ -42,12 +41,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private fun px(value: Float) = (value * density).roundToInt()
     private fun color(id: Int) = context.getColor(id)
     private val paints = host.paints
+    private val icons = paints.studio.icons
     private val ink = paints.stripInk
     private val quiet = paints.stripQuiet
     private val key = paints.stripChip
     private val grouped = paints.grouped
-    private val stripSurface = studioBlend(paints.strip, if (paints.studioEnabled) key else paints.key, .67)
-    private val suggestionInk = ink.takeIf { studioContrast(it, stripSurface) >= 4.5 } ?: studioInk(stripSurface)
     private val wordSize = if (paints.studioEnabled) paints.studio.stripSize.toFloat() else StripText.SIZE
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val stripHeight = px(if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP)
@@ -74,19 +72,19 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val offered = arrayOfNulls<String>(Suggestion.SLOTS)
     private var correctionSlot = -1
     private val menuKey = TextView(context)
-    private val menuIcon = icon(R.drawable.ic_tools)
+    private val menuIcon = icon(icons.tools)
     private val menuButton = FrameLayout(context)
     // The tools in the hint's place while the strip has nothing else to show (Labs › Keyboard ›
     // Keyboard tools): emoji, paste, Hex's Keyboard settings and undo of the last autocorrection.
     private val toolsRow = LinearLayout(context)
-    private val toolEmoji = toolButton(R.drawable.ic_emoji, R.string.keyboard_emoji) { host.openEmoji() }
-    private val toolPaste = toolButton(R.drawable.ic_paste, R.string.keyboard_tool_paste) { ime.pasteClipboard() }
-    private val toolClipboard = toolButton(R.drawable.ic_clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
-    private val toolSettings = toolButton(R.drawable.ic_settings, R.string.keyboard_tool_settings) { ime.openKeyboardSettings() }
-    private val toolUndo = toolButton(R.drawable.ic_undo, R.string.keyboard_tool_undo) { ime.engine.undoAutocorrection() }
+    private val toolEmoji = toolButton(icons.emoji, R.string.keyboard_emoji) { host.openEmoji() }
+    private val toolPaste = toolButton(icons.paste, R.string.keyboard_tool_paste) { ime.pasteClipboard() }
+    private val toolClipboard = toolButton(icons.clipboard, R.string.keyboard_menu_clipboard) { host.openClipboard() }
+    private val toolSettings = toolButton(icons.settings, R.string.keyboard_tool_settings) { ime.openKeyboardSettings() }
+    private val toolUndo = toolButton(icons.undo, R.string.keyboard_tool_undo) { ime.engine.undoAutocorrection() }
     // Labs › Keyboard › Keyboard tools between words: a key at the line's start that swaps the suggestions for the
     // tools and back. The tools stay until the suggestions change (typing, a pick, another field).
-    private val toolsKey = toolButton(R.drawable.ic_tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
+    private val toolsKey = toolButton(icons.tools, R.string.keyboard_tools_show) { toolsPinned = !toolsPinned; update() }
     private var toolsPinned = false
     // Undo dictation, in the slots' place after a dictation (iPhone Hex's chip).
     private val undoChip = TextView(context)
@@ -193,32 +191,22 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         noticeClose.apply {
             isFocusable = true
-            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            addView(icon(icons.cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
             setOnClickListener { notice?.let { notice = null; update(); it.dismiss() } }
         }
         noticeRow.addView(noticeText, LinearLayout.LayoutParams(0, -1, 1f))
         noticeRow.addView(noticeClose, LinearLayout.LayoutParams(dp(40), -1))
         noticeRow.visibility = GONE
         idleRow.addView(noticeRow, LinearLayout.LayoutParams(0, -1, 1f))
-        if (grouped) {
-            slotRow.gravity = Gravity.CENTER_VERTICAL
-            val inset = ((2 * centre - pill) / 2).coerceAtLeast(0)
-            slotRow.background = InsetDrawable(shape(stripSurface, pill / 2f), 0, inset, 0, inset)
-            slotRow.setPadding(dp(2), 0, dp(2), 0)
-        }
         for (i in 0..2) {
-            if (!grouped && i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(paints.stripRule) },
+            if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(paints.stripRule) },
                 LinearLayout.LayoutParams(maxOf(1, dp(1) / 2 + 1), dp(20)).apply { gravity = Gravity.CENTER_VERTICAL })
             words[i].apply {
                 paints.studio.type(this, 450); gravity = Gravity.CENTER; setTextColor(ink); setTextSize(TypedValue.COMPLEX_UNIT_DIP, wordSize)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
                 setPadding(dp(10), 0, dp(10), 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                if (grouped) {
-                    isDuplicateParentStateEnabled = true
-                    background = toolbarFace(context, android.graphics.Color.TRANSPARENT, paints.primary,
-                        dp(15).toFloat(), activated = paints.modifier)
-                    setTextColor(toolbarInk(suggestionInk, paints.onPrimary, paints.modifierInk))
-                }
+                isDuplicateParentStateEnabled = true
+                background = toolbarFace(context, android.graphics.Color.TRANSPARENT, paints.stripPressed, dp(6).toFloat())
             }
             slotViews[i].apply {
                 isFocusable = true
@@ -234,9 +222,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                     host.flushRollover()
                     offered[i]?.let { ime.studio.suggestion(it, i == correctionSlot) } == true
                 }
-                addView(words[i], LayoutParams(if (grouped) LayoutParams.MATCH_PARENT else LayoutParams.WRAP_CONTENT, dp(30), Gravity.CENTER).apply {
-                    if (grouped) { marginStart = dp(1); marginEnd = dp(1) }
-                })
+                addView(words[i], LayoutParams(LayoutParams.MATCH_PARENT, dp(30), Gravity.CENTER))
             }
             slotRow.addView(slotViews[i], LinearLayout.LayoutParams(0, -1, 1f))
         }
@@ -264,7 +250,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                 gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true
                 background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
                 compoundDrawablePadding = dp(6)
-                setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_undo)?.mutate()?.apply {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(icons.undo)?.mutate()?.apply {
                     setTint(ink); setBounds(0, 0, dp(16), dp(16))
                 }, null, null, null)
                 setOnClickListener { host.flushRollover(); ime.engine.undoDictation() }
@@ -279,14 +265,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
             background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
             compoundDrawablePadding = dp(6)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(R.drawable.ic_clipboard)?.mutate()?.apply {
+            setCompoundDrawablesRelativeWithIntrinsicBounds(context.getDrawable(icons.clipboard)?.mutate()?.apply {
                 setTint(ink); setBounds(0, 0, dp(16), dp(16))
             }, null, null, null)
             setOnClickListener { host.flushRollover(); copy?.let(ime::pasteJustCopied); update() }
         }
         copyClose.apply {
             isFocusable = true; contentDescription = context.getString(R.string.keyboard_note_dismiss)
-            addView(icon(R.drawable.ic_cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
+            addView(icon(icons.cancel), LayoutParams(dp(16), dp(16), Gravity.CENTER))
             setOnClickListener { copy?.let { ClipboardHistory.offered(it.copiedAt) }; update() }
         }
         copyRow.gravity = Gravity.CENTER_VERTICAL
@@ -341,7 +327,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
                     else pressable(if (paints.studioEnabled) key else color(R.color.modifier))
             },
                 LayoutParams(pill, pill, Gravity.CENTER))
-            addView(icon(R.drawable.ic_cancel).apply {
+            addView(icon(icons.cancel).apply {
                 if (grouped) {
                     isDuplicateParentStateEnabled = true
                     imageTintList = toolbarInk(paints.modifierInk, paints.onPrimary)
@@ -357,7 +343,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             mark.isDuplicateParentStateEnabled = true
             val markSize = if (grouped) dp(22) else px(KeyboardMetrics.MARK)
             addView(mark, LayoutParams(markSize, markSize, Gravity.CENTER))
-            check.setImageResource(R.drawable.ic_check)
+            check.setImageResource(icons.check)
             check.isDuplicateParentStateEnabled = true
             check.imageTintList = if (grouped) toolbarInk(paints.onPrimary, paints.pressedInk) else ColorStateList.valueOf(ink)
             addView(check, LayoutParams(dp(19), dp(19), Gravity.CENTER))
@@ -435,15 +421,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     }
 
     /** The slots left to right, as placed ([Suggestion.place], [SteadyStrip]): with what was typed among
-     * them, typed in quotes on the left then the fix (in a chip) or the likeliest word in the middle;
+     * them, typed in quotes on the left then the fix or the likeliest word in the middle;
      * otherwise the likeliest word in the middle and the next on the left, as Gboard and iPhone place
      * them. The emoji always keeps the last slot (Labs › Keyboard › Emoji suggestions). */
     fun suggestions(slots: List<Suggestion?>) {
         // Typing or swiping started: the suggestions (a swipe's word so far) matter more than the notice, which comes
         // back in the next field.
         if (slots.any { it?.kind == Suggestion.Kind.Typed } || ime.engine.swiping) notice = null
-        val highlight = if (grouped) highlightedSuggestion(slots) else -1
-        var chip = -1
+        correctionSlot = -1
         for (i in 0..2) {
             val slot = slots.getOrNull(i)
             if (offered[i] != slot?.text) {
@@ -454,16 +439,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             val typed = slot?.kind == Suggestion.Kind.Typed
             val fix = slot?.kind == Suggestion.Kind.Fix
             val emoji = slot?.kind == Suggestion.Kind.Emoji
-            if (fix) chip = i
+            if (fix) correctionSlot = i
             val label = if (typed) context.getString(R.string.keyboard_literal, s) else s
             if (words[i].text != label) words[i].text = label
-            if (grouped) {
-                val hot = i == highlight
-                if (slotViews[i].isActivated != hot) {
-                    slotViews[i].isActivated = hot
-                    paints.studio.type(words[i], if (hot) 700 else 450)
-                }
-            } else words[i].background = if (fix) shape(key, dp(15).toFloat()) else null
             slotViews[i].contentDescription = when {
                 s.isEmpty() -> null
                 typed -> context.getString(R.string.keyboard_keep, s)
@@ -473,11 +451,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
             slotViews[i].isEnabled = s.isNotEmpty()
         }
-        correctionSlot = chip
-        // A divider only between two filled slots, and never beside the chip.
-        if (!grouped) for (i in dividers.indices) {
-            dividers[i].visibility = if (chip == i || chip == i + 1 || words[i].text.isEmpty() || words[i + 1].text.isEmpty())
-                INVISIBLE else VISIBLE
+        for (i in dividers.indices) {
+            dividers[i].visibility = if (words[i].text.isEmpty() || words[i + 1].text.isEmpty()) INVISIBLE else VISIBLE
         }
         weigh()
         update()
@@ -611,9 +586,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         // Keep the empty weighted line when the mic is hidden so the other controls stay in place.
         statusText.visibility = if (idle && !show && !chips && (!undo || spoken) && !noted && tools.isEmpty() && fresh == null) VISIBLE else GONE
         if (grouped) menuIcon.setImageResource(when {
-            compactSettings -> R.drawable.ic_settings
-            choosing -> R.drawable.ic_cancel
-            else -> R.drawable.ic_tools
+            compactSettings -> icons.settings
+            choosing -> icons.cancel
+            else -> icons.tools
         }) else menuKey.text = context.getString(when {
             compactSettings -> R.string.keyboard_tool_settings
             choosing -> R.string.keyboard_menu_done
@@ -660,7 +635,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         if (idle != wasIdle) showIdle(idle)
         spinner.visibility = if (processing && !paints.reducedMotion) VISIBLE else GONE
         mark.visibility = if (idle || (processing && paints.reducedMotion)) VISIBLE else GONE
-        mark.setImageResource(if (idle) R.drawable.ic_mic else R.drawable.kern_mark)
+        mark.setImageResource(if (idle) icons.mic else R.drawable.kern_mark)
         mark.imageTintList = when {
             !grouped -> ColorStateList.valueOf(ink)
             idle -> micInk

@@ -5,6 +5,7 @@ import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import ly.anoma.hex.keyboard.LayoutFile
 import ly.anoma.hex.keyboard.LayoutPreset
+import ly.anoma.hex.keyboard.SolarStyle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -221,6 +222,30 @@ class TransferTest {
         assertEquals(TransferWrite.Saved, state.repo.apply(preview.map(TransferChange::reverse)))
         assertEquals(oldLayout, state.store("key_layout")["Chat"])
         assertFalse("Chat" in state.store("keyboard_studio"))
+    }
+
+    @Test fun retiredContrastThemeKeepsReadingPreferencesWithoutItsOutline() {
+        val style = requireNotNull(transferTheme(customTheme.replace("Custom", "Contrast")))
+        assertEquals("System", style.palette.name)
+        assertEquals(0, style.border)
+        assertEquals(110, style.labelPercent)
+        assertTrue(style.reducedMotion)
+    }
+
+    @Test fun solarStylesRoundTripAndUnknownStylesFallBack() {
+        assertEquals(SolarStyle.BoldDuotone, SolarStyle.saved(null))
+        assertEquals(SolarStyle.BoldDuotone, SolarStyle.saved("unknown"))
+        for (style in SolarStyle.entries) {
+            assertEquals(style, SolarStyle.saved(style.name))
+            val file = TransferFile(TransferKind.Backup, mapOf("typing/iconStyle" to style.name))
+            assertEquals(file, TransferCodec.unpack(TransferCodec.pack(file)))
+        }
+    }
+
+    @Test fun soundsAndHapticsTransferIndependently() {
+        val backup = TransferFile(TransferKind.Backup, mapOf("typing/keySounds" to false, "typing/haptics" to true,
+            "typing/keyClickVolume" to true, "typing/keyClickPercent" to 35))
+        assertEquals(backup, TransferCodec.unpack(TransferCodec.pack(backup)))
     }
 
     private val customTheme = """

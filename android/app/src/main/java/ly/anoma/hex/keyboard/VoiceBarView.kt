@@ -55,7 +55,7 @@ internal class VoiceBarView(context: Context, private val tap: () -> Unit, priva
         },
             FrameLayout.LayoutParams(pill, pill, Gravity.CENTER))
         addView(ImageView(context).apply {
-            setImageResource(if (collapsed) R.drawable.ic_keyboard else R.drawable.ic_cancel)
+            setImageResource(if (collapsed) paints.studio.icons.keyboard else paints.studio.icons.cancel)
             isDuplicateParentStateEnabled = true
             imageTintList = if (grouped) toolbarInk(paints.modifierInk, paints.onPrimary) else ColorStateList.valueOf(ink)
         },
@@ -125,9 +125,9 @@ internal class VoiceBarView(context: Context, private val tap: () -> Unit, priva
         doneFace.background = if (idle && grouped) idleFace else finishFace
         check.imageTintList = if (idle && grouped) idleInk else finishInk
         check.setImageResource(when {
-            idle -> R.drawable.ic_mic
+            idle -> paints.studio.icons.mic
             processing -> R.drawable.kern_mark
-            else -> R.drawable.ic_check
+            else -> paints.studio.icons.check
         })
         doneKey.contentDescription = context.getString(when {
             recording -> R.string.keyboard_finish_dictation

@@ -16,12 +16,12 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
+import ly.anoma.hex.typing.TypingPreferences
 import kotlin.math.roundToInt
 
 /** One key. The whole view is its touch target; its padding places the drawn keycap (KeyRowLayout sets it). */
 internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints, description: String,
-                      private val haptics: () -> Boolean, private val clickPercent: () -> Int?,
-                      private val vibrationPercent: () -> Int?, click: () -> Unit) : FrameLayout(context) {
+                      private val feedback: TypingPreferences, click: () -> Unit) : FrameLayout(context) {
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
     var label: TextView? = null
     /** The label's size in dp at Gboard's letter keycap; the drawn size follows this key's keycap ([KeyLabels]). */
@@ -87,8 +87,7 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
         expressiveFace?.jumpToCurrentState()
         super.onDetachedFromWindow()
     }
-    // A tap as each key goes down, as on Gboard. The click is the system's own, so it follows Touch
-    // sounds as iPhone Hex's follows Keyboard clicks; Labs › Keyboard › Key click volume sets its level ([KeyClick]).
+    // Sound and vibration are independent, and both read the current preferences on press.
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (isEnabled && (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
             downAt = event.eventTime
@@ -98,8 +97,8 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
                 AudioManager.FX_KEYPRESS_DELETE -> StudioCue.Delete
                 else -> StudioCue.Letter
             }
-            tap(context, haptics(), Tap.Press, vibrationPercent(), cue)
-            KeyClick.play(context, sound, clickPercent())
+            tap(context, feedback.haptics, Tap.Press, feedback.vibrationPercent, cue)
+            KeyClick.play(context, sound, feedback)
         }
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_POINTER_UP) liftAt = event.eventTime
         return super.dispatchTouchEvent(event)
@@ -107,7 +106,7 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     /** A key that acts as it lifts lifted: Gboard's second, lighter tick, only after a press of
      * [KeyboardMetrics.RELEASE_TICK_MS] or more (Gboard: none at 190 ms, one at 200 ms). */
     fun typedOnLift() {
-        if (liftAt - downAt >= KeyboardMetrics.RELEASE_TICK_MS) tap(context, haptics(), Tap.Release, vibrationPercent())
+        if (liftAt - downAt >= KeyboardMetrics.RELEASE_TICK_MS) tap(context, feedback.haptics, Tap.Release, feedback.vibrationPercent)
     }
     /** Row 1's digit, small in the corner, quiet enough that the key still reads as its letter. */
     fun hint(text: String?) {
@@ -211,8 +210,7 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
 
 /** Builds keys with the keyboard's colours and haptics setting. */
 internal class KeyCaps(private val context: Context, val paints: KeyPaints, private val labelBase: Float,
-                       private val haptics: () -> Boolean, private val clickPercent: () -> Int? = { null },
-                       private val vibrationPercent: () -> Int? = { null }) {
+                       private val feedback: TypingPreferences) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).roundToInt()
     val ink = paints.ink
     val key = paints.key
@@ -222,7 +220,7 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
     /** Letters are Gboard's size (19.4 dp capitals) on its Pixel 8 keycap; labels such as ?123 are smaller. [size]
      * is in dp at that keycap: the drawn size follows each key's own ([KeyLabels]). */
     fun cap(s: String, desc: String, fill: Int = key, size: Float = 26f, click: () -> Unit): KeyCap {
-        val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
+        val c = KeyCap(context, fill, paints, desc, feedback, click)
         c.labelSize = if (paints.expressive && size == 26f) 23f else size
         c.labelBase = labelBase
         c.label = TextView(context).apply {
@@ -255,7 +253,7 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
     }
 
     fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = fillInk(fill), size: Int = 24): KeyCap {
-        val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
+        val c = KeyCap(context, fill, paints, desc, feedback, click)
         val image = ImageView(context).apply {
             setImageResource(res); isDuplicateParentStateEnabled = true; imageTintList = inkStates(tint)
         }

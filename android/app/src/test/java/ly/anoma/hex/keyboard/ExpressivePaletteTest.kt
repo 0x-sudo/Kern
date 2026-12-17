@@ -10,7 +10,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExpressivePaletteTest {
-    @Test fun `automatic shares Lagoon with the app in both phone modes`() {
+    @Test fun `only automatic keys use the Android color scheme`() {
+        for (dark in listOf(true, false)) {
+            val system = expressivePalette(StudioPalette.Iris, dark)!!
+            fun fromPhone(style: StudioStyle, color: KeyColor = KeyColor.Automatic) =
+                KeyPaints(color, style, dark, null, system) { Color.WHITE }
+            assertEquals(system.primary, fromPhone(StudioStyle()).primary)
+            val lagoon = StudioStyle(enabled = true, palette = StudioPalette.Lagoon)
+            assertEquals(system.background, fromPhone(lagoon.copy(enabled = false)).background)
+            assertEquals(expressivePalette(dark).primary, fromPhone(lagoon).primary)
+            assertEquals(KeyColor.Navy.keys?.keyFill, fromPhone(StudioStyle(), KeyColor.Navy).key)
+            assertEquals(Color.BLACK, fromPhone(lagoon.copy(palette = StudioPalette.Oled)).background)
+        }
+    }
+
+    @Test fun `automatic falls back to Lagoon without a system palette`() {
         assertEquals(0xFFD8EAF0.toInt(), expressivePalette(dark = false).background)
         assertEquals(0xFF101E25.toInt(), expressivePalette(dark = true).background)
         for (dark in listOf(false, true)) {
@@ -66,10 +80,6 @@ class ExpressivePaletteTest {
         assertEquals(Color.BLUE, custom.key)
         assertEquals(Color.WHITE, custom.ink)
         assertEquals(Color.BLACK, paints(style.copy(palette = StudioPalette.Oled), true).background)
-        val highContrast = paints(style.applyAccessPreset(), true)
-        assertFalse(highContrast.grouped)
-        assertFalse(highContrast.expressive)
-        assertReadable("High contrast", highContrast)
     }
 
     private fun paints(style: StudioStyle, dark: Boolean, wallpaper: Int? = null) =

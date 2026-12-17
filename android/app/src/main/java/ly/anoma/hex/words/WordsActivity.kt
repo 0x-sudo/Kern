@@ -16,7 +16,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import ly.anoma.hex.HexTheme
+import ly.anoma.hex.ExpressiveSettingsTheme
 import java.io.File
 import kotlin.concurrent.thread
 
@@ -30,7 +30,7 @@ class WordsActivity : ComponentActivity() {
         enableEdgeToEdge()
         val model = ViewModelProvider(this)[WordsModel::class.java]
         model.open(applicationContext, source(intent))
-        setContent { HexTheme { WordsSheet(model, done = ::finish) } }
+        setContent { ExpressiveSettingsTheme { WordsSheet(model, done = ::finish) } }
     }
 
     private fun source(intent: Intent): Uri? {

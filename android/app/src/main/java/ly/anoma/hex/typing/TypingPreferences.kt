@@ -15,12 +15,17 @@ import ly.anoma.hex.keyboard.KeyClick
 import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
+import ly.anoma.hex.keyboard.SolarStyle
 import ly.anoma.hex.keyboard.StudioFont
 import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.speech.Spoken
 
 internal class TypingPreferences(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("typing", Context.MODE_PRIVATE))
+    var icons: SolarStyle
+        get() = SolarStyle.saved(prefs.getString(ICONS, null))
+        set(value) { prefs.edit().putString(ICONS, value.name).apply() }
+
     var appFont: StudioFont
         get() = StudioFont.appChoice(prefs.getString(APP_FONT, null))
         set(value) { prefs.edit().putString(APP_FONT, value.name).apply() }
@@ -69,6 +74,9 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var popups: Boolean
         get() = prefs.getBoolean("popups", true)
         set(value) { prefs.edit().putBoolean("popups", value).apply() }
+    var keySounds: Boolean
+        get() = prefs.getBoolean("keySounds", keyClickVolume)
+        set(value) { prefs.edit().putBoolean("keySounds", value).apply() }
     var haptics: Boolean
         get() = prefs.getBoolean("haptics", true)
         set(value) { prefs.edit().putBoolean("haptics", value).apply() }
@@ -269,16 +277,16 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
     var recentLanguagesFirst: Boolean
         get() = prefs.getBoolean(RECENT_LANGUAGES_FIRST, false)
         set(value) { prefs.edit().putBoolean(RECENT_LANGUAGES_FIRST, value).apply() }
-    /** Labs › Keyboard › Key click volume: the key click at [keyClickPercent] instead of the phone's own level (#3005).
+    /** Keyboard › Key click volume: the key click at [keyClickPercent] instead of the phone's own level (#3005).
      * Off by default. */
     var keyClickVolume: Boolean
         get() = prefs.getBoolean(KEY_CLICK_VOLUME, false)
         set(value) { prefs.edit().putBoolean(KEY_CLICK_VOLUME, value).apply() }
-    /** Labs › Keyboard › Key click volume's slider, [KeyClick.MIN]–[KeyClick.MAX]%; kept while the lab is off. */
+    /** Keyboard › Key click volume's slider, [KeyClick.MIN]–[KeyClick.MAX]%; kept while the lab is off. */
     var keyClickPercent: Int
         get() = KeyClick.clamp(prefs.getInt(KEY_CLICK_PERCENT, KeyClick.DEFAULT))
         set(value) { prefs.edit().putInt(KEY_CLICK_PERCENT, KeyClick.clamp(value)).apply() }
-    /** The percent the keys click at, or null for the phone's own level (the lab off). */
+    /** The percent the keys click at, or null for the phone's own level. */
     val clickPercent: Int? get() = if (keyClickVolume) keyClickPercent else null
     /** Labs › Keyboard › Keypress vibration strength: typing taps at [keyVibrationPercent] of the vibrator's range
      * instead of its default tap, on phones with amplitude control (#3319). Off by default. */
@@ -438,6 +446,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val KEY_CLICK_PERCENT = "keyClickPercent"
         const val KEY_VIBRATION = "keyVibration"
         const val KEY_VIBRATION_PERCENT = "keyVibrationPercent"
+        const val ICONS = "iconStyle"
         const val APP_FONT = "appFont"
         const val KEY_COLORS = "keyColors"
         const val KEY_COLOR = "keyColor"

@@ -31,7 +31,7 @@ internal class SteadyStrip {
             else Suggestion.place(slots)
         val out = if (same) keep(last.orEmpty(), placed) else placed
         shown = out; this.token = token
-        return RankedStrip(out, slots)
+        return out
     }
 
     private companion object {
@@ -72,27 +72,4 @@ internal class SteadyStrip {
             return out.toList()
         }
     }
-}
-
-/** Keeps the model's ranking available after [SteadyStrip] moves words to preserve their tap targets. */
-private class RankedStrip(
-    private val placed: List<Suggestion?>,
-    ranked: List<Suggestion>,
-) : AbstractList<Suggestion?>() {
-    override val size get() = placed.size
-    override fun get(index: Int) = placed[index]
-    val best = ranked.firstNotNullOfOrNull { slot ->
-        if (slot.isCandidate()) placed.indexOf(slot).takeIf { it >= 0 } else null
-    }
-}
-
-private fun Suggestion?.isCandidate() = this != null && text.isNotEmpty() &&
-    (kind == Suggestion.Kind.Word || kind == Suggestion.Kind.Next)
-
-/** A fix takes priority. Other strips put the best candidate in the middle via [Suggestion.place]. */
-internal fun highlightedSuggestion(slots: List<Suggestion?>): Int {
-    val fix = slots.indexOfFirst { it?.kind == Suggestion.Kind.Fix && it.text.isNotEmpty() }
-    if (fix >= 0) return fix
-    return (slots as? RankedStrip)?.best
-        ?: listOf(1, 0, 2).firstOrNull { slots.getOrNull(it).isCandidate() } ?: -1
 }

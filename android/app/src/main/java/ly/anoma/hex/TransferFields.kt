@@ -9,11 +9,13 @@ import ly.anoma.hex.keyboard.HoldDelay
 import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.KeyboardHeight
+import ly.anoma.hex.keyboard.KeyClick
 import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.LayoutFile
 import ly.anoma.hex.keyboard.ReachMode
 import ly.anoma.hex.keyboard.StudioColor
 import ly.anoma.hex.keyboard.StudioCue
+import ly.anoma.hex.keyboard.SolarStyle
 import ly.anoma.hex.keyboard.StudioFont
 import ly.anoma.hex.keyboard.StudioPalette
 import ly.anoma.hex.keyboard.StudioPulse
@@ -48,6 +50,9 @@ internal data class TransferField(
         else (kind == TransferKind.Backup || pack) && (value == null || valid(value))
 }
 
+// Older packs may name a retired font. The global font choice controls rendering.
+private val transferFonts = StudioFont.entries.map { it.name } + listOf("Inter", "Monospace", "Serif")
+
 private fun oneOf(keys: List<String>): (Any) -> Boolean = { it is String && it in keys }
 private fun number(range: IntRange): (Any) -> Boolean = { it is Int && it in range }
 private fun replacements(value: Any) =
@@ -70,7 +75,8 @@ internal val transferFields = buildList<TransferField> {
     typing("letterSymbols", "Symbols on letter keys", true)
     typing("localCurrency", "Local currency", true)
     typing("hexKeyLeft", "Microphone on the left", true)
-    typing("appFont", "App and keyboard font", true, oneOf(StudioFont.appFonts.map { it.name }))
+    typing("iconStyle", "Solar icon style", true, oneOf(SolarStyle.entries.map { it.name }))
+    typing("appFont", "App and keyboard font", true, oneOf(transferFonts))
     typing("voiceButton", "Show microphone key", true)
     typing("keyboardTools", "Keyboard tools", true)
     typing("calculatorHints", "Calculator suggestions", true)
@@ -102,6 +108,9 @@ internal val transferFields = buildList<TransferField> {
     typing("swipe", "Swipe typing")
     typing("popups", "Key pop-ups")
     typing("haptics", "Haptics")
+    typing("keySounds", "Key sounds")
+    typing("keyClickVolume", "Custom key volume")
+    typing("keyClickPercent", "Key volume (%)", valid = number(KeyClick.MIN..KeyClick.MAX))
     typing("keyVibration", "Custom vibration strength")
     typing("keyVibrationPercent", "Vibration strength (%)", valid = number(KeyVibration.MIN..KeyVibration.MAX))
     typing("emojiSuggestions", "Emoji suggestions")
@@ -219,9 +228,11 @@ internal fun transferTheme(value: String): StudioStyle? {
     val strip = integer("stripSize")?.takeIf { it in 12..20 } ?: return null
     val intensity = integer("intensity")?.takeIf { it == 0 || it in 5..100 } ?: return null
 
-    val palette = StudioPalette.entries.firstOrNull { fields["palette"] == Json.Str(it.name) } ?: return null
+    val paletteName = (fields["palette"] as? Json.Str)?.value ?: return null
+    val palette = StudioPalette.saved(paletteName) ?: return null
     val shape = StudioShape.entries.firstOrNull { fields["shape"] == Json.Str(it.name) } ?: return null
-    val font = StudioFont.entries.firstOrNull { fields["font"] == Json.Str(it.name) } ?: return null
+    val font = (fields["font"] as? Json.Str)?.value ?: return null
+    if (font !in transferFonts && font != "Default") return null
     val colors = mutableMapOf<StudioColor, Int>()
     for ((key, raw) in (fields["colors"] as? Json.Obj)?.members ?: return null) {
         val role = StudioColor.entries.firstOrNull { it.name == key } ?: return null
@@ -236,7 +247,7 @@ internal fun transferTheme(value: String): StudioStyle? {
     }
     return StudioStyle(
         enabled = flags.getValue("enabled"), palette = palette, colors = colors.toSortedMap(), shape = shape,
-        radius = radius, border = border, font = font, labelPercent = label, weight = weight,
+        radius = radius, border = if (paletteName == "Contrast") 0 else border, labelPercent = label, weight = weight,
         hints = flags.getValue("hints"), hintPercent = hint, boldHints = flags.getValue("boldHints"),
         stripSize = strip, reducedMotion = flags.getValue("reducedMotion"), silent = flags.getValue("silent"),
         intensity = intensity, patterns = patterns.toSortedMap(),

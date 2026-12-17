@@ -17,7 +17,6 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,7 +31,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -183,16 +181,6 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-internal fun HexTheme(content: @Composable () -> Unit) {
-    val ink = colorResource(R.color.ink)
-    val page = colorResource(R.color.page)
-    val scheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-    MaterialTheme(typography = kernTypography(), colorScheme = scheme.copy(primary = ink, onPrimary = page, surface = page,
-        background = page, onSurface = ink, onBackground = ink, onSurfaceVariant = colorResource(R.color.quiet),
-        surfaceVariant = colorResource(R.color.sheet), outline = colorResource(R.color.rule)), content = content)
-}
-
-@Composable
 private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -> Unit, choose: () -> Unit,
                         language: PhoneLanguage) {
     val colors = MaterialTheme.colorScheme
@@ -231,11 +219,11 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                                 setup.chosen -> R.string.setup_keyboard_chosen
                                 setup.enabled -> R.string.setup_keyboard_enabled
                                 else -> R.string.setup_keyboard_off
-                            }), R.drawable.ic_keyboard, ready = setup.chosen)
+                            }), LocalIcons.current.keyboard, ready = setup.chosen)
                             Rule()
-                            SetupRow("Private by design", "No internet permission or account", R.drawable.ic_lock, ready = true)
+                            SetupRow("Private by design", "No internet permission or account", LocalIcons.current.lock, ready = true)
                             Rule()
-                            SetupRow(stringResource(R.string.setup_language), languageNote(language), R.drawable.ic_mic)
+                            SetupRow(stringResource(R.string.setup_language), languageNote(language), LocalIcons.current.mic)
                         }
                         // Said before Android's own warning, which every keyboard gets, so it isn't a surprise.
                         if (setup.next == Next.Keyboard) Detail(stringResource(R.string.setup_keyboard_warning))
@@ -301,7 +289,7 @@ private fun SetupRow(title: String, note: String, icon: Int, ready: Boolean = fa
     Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(40.dp).background(fill, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-            Icon(painterResource(if (ready) R.drawable.ic_check else icon), null, Modifier.size(21.dp), tint = ink)
+            Icon(painterResource(if (ready) LocalIcons.current.check else icon), null, Modifier.size(21.dp), tint = ink)
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
@@ -317,7 +305,7 @@ private fun SetupRow(title: String, note: String, icon: Int, ready: Boolean = fa
     val colors = MaterialTheme.colorScheme
     Row(Modifier.background(colors.tertiaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(15.dp), tint = colors.onTertiaryContainer)
+        Icon(painterResource(LocalIcons.current.lock), null, Modifier.size(15.dp), tint = colors.onTertiaryContainer)
         Spacer(Modifier.width(6.dp))
         Text(stringResource(R.string.setup_on_device), color = colors.onTertiaryContainer,
             style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)

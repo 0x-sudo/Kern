@@ -17,18 +17,20 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal enum class StudioPalette(val label: String) {
-    System("Follow phone"),
+    System("System colors"),
     Lagoon("Lagoon"), Iris("Iris"), Fern("Fern"), Orchard("Orchard"), Periwinkle("Periwinkle"), Apricot("Apricot"),
-    Wallpaper("Wallpaper"), Oled("OLED"), Custom("Custom"), Contrast("High contrast")
+    Wallpaper("Wallpaper"), Oled("OLED"), Custom("Custom");
+
+    companion object {
+        fun saved(name: String) = if (name == "Contrast") System else entries.firstOrNull { it.name == name }
+    }
 }
 internal enum class StudioShape { Grouped, Rounded, Square, Pill }
 internal enum class StudioFont(val label: String) {
-    Default("App default"), GoogleSansFlex("Google Sans Flex"), Inter("Inter"), System("System"),
-    Monospace("Monospace"), Serif("Serif"), Imported("Imported");
+    GoogleSansFlex("Google Sans Flex"), System("System"), Imported("Imported");
 
     companion object {
-        val appFonts = entries.filter { it != Default && it != Imported }
-        fun appChoice(name: String?) = appFonts.firstOrNull { it.name == name } ?: GoogleSansFlex
+        fun appChoice(name: String?) = entries.firstOrNull { it.name == name } ?: GoogleSansFlex
     }
 }
 internal enum class StudioColor(val label: String) {
@@ -44,7 +46,9 @@ internal data class StudioStyle(
     val shape: StudioShape = StudioShape.Grouped,
     val radius: Int = 7,
     val border: Int = 0,
-    val font: StudioFont = StudioFont.Default,
+    // Font and icons are global. Old profile files still require the font field.
+    val font: StudioFont = StudioFont.GoogleSansFlex,
+    val icons: SolarStyle = SolarStyle.BoldDuotone,
     val labelPercent: Int = 100,
     val weight: Int = 0,
     val hints: Boolean = true,
@@ -58,9 +62,6 @@ internal data class StudioStyle(
 ) {
     val effectiveShape: StudioShape get() = if (enabled) shape else StudioShape.Grouped
     val effectivePalette: StudioPalette get() = if (enabled) palette else StudioPalette.System
-
-    fun withAppFont(appFont: StudioFont) =
-        if ((enabled && font != StudioFont.Default) || font == appFont) this else copy(font = appFont)
 
     fun radius(default: Float) = when (effectiveShape) {
         StudioShape.Grouped -> default
@@ -79,15 +80,9 @@ internal data class StudioStyle(
         view.useKernFont(chosenWeight, font)
     }
 
-    fun applyAccessPreset() = copy(
-        enabled = true, palette = StudioPalette.Contrast, shape = StudioShape.Rounded, radius = 8,
-        border = 2, labelPercent = 118, weight = 700, hints = true, hintPercent = 125,
-        boldHints = true, stripSize = 18, reducedMotion = true,
-    )
-
     fun encode() = JSONObject().apply {
         put("enabled", enabled); put("palette", palette.name); put("shape", shape.name)
-        put("radius", radius); put("border", border); put("font", font.name)
+        put("radius", radius); put("border", border); put("font", "Default")
         put("labelPercent", labelPercent); put("weight", weight); put("hints", hints)
         put("hintPercent", hintPercent); put("boldHints", boldHints); put("stripSize", stripSize)
         put("reducedMotion", reducedMotion); put("silent", silent); put("intensity", intensity)
@@ -99,18 +94,18 @@ internal data class StudioStyle(
         fun decode(raw: String?): StudioStyle {
             if (raw == null) return StudioStyle()
             val data = try { JSONObject(raw) } catch (_: org.json.JSONException) { return StudioStyle() }
+            val palette = data.optString("palette")
             val colors = data.optJSONObject("colors")
             val patterns = data.optJSONObject("patterns")
             return StudioStyle(
                 enabled = data.optBoolean("enabled"),
-                palette = StudioPalette.entries.firstOrNull { it.name == data.optString("palette") } ?: StudioPalette.System,
+                palette = StudioPalette.saved(palette) ?: StudioPalette.System,
                 colors = StudioColor.entries.mapNotNull { role ->
                     colors?.optString(role.name)?.let(::parseStudioColor)?.let { role to it }
                 }.toMap(),
                 shape = StudioShape.entries.firstOrNull { it.name == data.optString("shape") } ?: StudioShape.Grouped,
                 radius = data.optInt("radius", 7).coerceIn(0, 24),
-                border = data.optInt("border").coerceIn(0, 3),
-                font = StudioFont.entries.firstOrNull { it.name == data.optString("font") } ?: StudioFont.Default,
+                border = if (palette == "Contrast") 0 else data.optInt("border").coerceIn(0, 3),
                 labelPercent = data.optInt("labelPercent", 100).coerceIn(80, 130),
                 weight = data.optInt("weight").takeIf { it in setOf(400, 500, 600, 700) } ?: 0,
                 hints = data.optBoolean("hints", true),
@@ -150,10 +145,11 @@ internal object StudioTheme {
     }
 
     fun forKeyboard(context: Context): StudioStyle {
-        val appFont = TypingPreferences(context).appFont
-        val style = style(context).withAppFont(appFont)
-        return if (style.font == StudioFont.Imported && KeyboardFontFile.face(context) == null)
-            style.copy(font = appFont) else style
+        val typing = TypingPreferences(context)
+        val font = typing.appFont
+        val resolved = if (font == StudioFont.Imported && KeyboardFontFile.face(context) == null)
+            StudioFont.GoogleSansFlex else font
+        return style(context).copy(font = resolved, icons = typing.icons)
     }
 
     fun wallpaperColor(context: Context): Int? {

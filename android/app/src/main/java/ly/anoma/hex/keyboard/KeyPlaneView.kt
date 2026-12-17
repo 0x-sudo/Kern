@@ -56,9 +56,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private val density = resources.displayMetrics.density
     private fun dp(value: Int) = (value * density).roundToInt()
     private fun px(value: Float) = (value * density).roundToInt()
-    private val caps = KeyCaps(context, host.paints, KeyRows.labelBase(resources),
-        haptics = { ime.feedback.haptics }, clickPercent = { ime.feedback.clickPercent },
-        vibrationPercent = { ime.feedback.vibrationPercent })
+    private val caps = KeyCaps(context, host.paints, KeyRows.labelBase(resources), ime.feedback)
+    private val icons = caps.paints.studio.icons
     private val ink = caps.ink
     private val modifier = caps.modifier
     private val quiet = caps.paints.quiet
@@ -269,7 +268,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             type = { option -> if (option != null) ime.engine.type(option) else comma.performClick() })
         bottomSlides[comma] = { ime.engine.type(commaText(current)) }
         // Emoji on the letters; on the symbol pages Gboard's 1234 key, which opens its number pad.
-        emojiKey = caps.icon(R.drawable.ic_emoji, context.getString(R.string.keyboard_emoji), if (expressive) modifier else caps.key,
+        emojiKey = caps.icon(icons.emoji, context.getString(R.string.keyboard_emoji), if (expressive) modifier else caps.key,
             { if (current?.symbols == true) ime.engine.pad(Pad.Symbols) else host.openEmoji() })
         emojiKey.face.addView(TextView(context).apply {
             text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useKernFont(500)
@@ -391,7 +390,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         enterKey.sound = AudioManager.FX_KEYPRESS_RETURN
         enterKey.textEntry = false
         typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() })
-        enterIcon.setImageResource(R.drawable.ic_enter)
+        enterIcon.setImageResource(icons.enter)
         enterIcon.isDuplicateParentStateEnabled = expressive
         enterIcon.imageTintList = ColorStateList.valueOf(ink)
         enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
@@ -694,7 +693,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         comma.setOnLongClickListener(if (commaHeld) commaHolds else null)
         comma.isLongClickable = commaHeld
         // SwiftKey layout: a microphone in the comma's corner says its hold dictates, as SwiftKey's does.
-        comma.hintIcon(if (swiftKeyLetters(page)) R.drawable.ic_mic else null)
+        comma.hintIcon(if (swiftKeyLetters(page)) icons.mic else null)
         comma.contentDescription = when (commaLabel) {
             "@" -> context.getString(R.string.keyboard_at)
             "/" -> context.getString(R.string.keyboard_slash)
@@ -845,7 +844,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
 
     /** Delete: a lifted press deletes once; held still it repeats, slid left it selects words to delete. */
-    private fun newDeleteKey(): KeyCap = caps.icon(R.drawable.ic_delete, context.getString(R.string.keyboard_delete), modifier, ime.engine::delete).also { k ->
+    private fun newDeleteKey(): KeyCap = caps.icon(icons.delete, context.getString(R.string.keyboard_delete), modifier, ime.engine::delete).also { k ->
         k.sound = AudioManager.FX_KEYPRESS_DELETE
         var deletePointer = MotionEvent.INVALID_POINTER_ID
         fun lift(typing: Boolean) {
@@ -927,7 +926,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         searchGrow = grow; searchStrip = extra
         // Labs › Keyboard › Emoji search: its bar takes the top of the panel, the grid the rest.
         val bar = if (ime.feedback.emojiSearch) px(EmojiSearchBar.HEIGHT) else 0
-        val bars = searchBar ?: if (bar > 0) EmojiSearchBar(context, quiet, caps.key) { beginSearch() }.also { searchBar = it; addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, bar)) } else null
+        val bars = searchBar ?: if (bar > 0) EmojiSearchBar(context, quiet, caps.key, icons) { beginSearch() }.also { searchBar = it; addView(it, 0, LayoutParams(LayoutParams.MATCH_PARENT, bar)) } else null
         bars?.visibility = if (bar > 0) VISIBLE else GONE
         // Labs › Keyboard › Emoji favourites: one row of emoji above the grid, the panel's height unchanged; nothing to
         // offer yet, and the grid keeps the whole panel.
@@ -1006,7 +1005,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun beginSearch() {
         if (!emojiOpen || searching) return
         cancelGestures()
-        val view = search ?: EmojiSearchView(context, ink, quiet, caps.key, pick = { emoji ->
+        val view = search ?: EmojiSearchView(context, ink, quiet, caps.key, icons, pick = { emoji ->
             tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent)
             ime.engine.typeIntoField(emoji)
             recents.recordSelection(emoji)
@@ -1355,7 +1354,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         trail.draw(canvas)
     }
 
-    private fun shiftIconFor(page: KeyboardPage) = when { page.locked -> R.drawable.ic_caps_lock; page.shifted -> R.drawable.ic_shift_on; else -> R.drawable.ic_shift }
+    private fun shiftIconFor(page: KeyboardPage) = if (page.locked) icons.capsLock else icons.shift
     // As Gboard's: "Shift", "Shift enabled", "Caps lock enabled".
     private fun shiftDescription(page: KeyboardPage) = context.getString(when {
         page.locked -> R.string.keyboard_caps_lock_on; page.shifted -> R.string.keyboard_shift_on; else -> R.string.keyboard_shift
@@ -1371,14 +1370,16 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }
 
     private fun shiftColors(shift: KeyCap, page: KeyboardPage) {
-        if (!expressive) return
         val p = caps.paints
-        if (page.shifted || page.locked) {
+        if (!page.shifted && !page.locked) {
+            shift.fill(modifier)
+            caps.tint(shift, p.modifierInk)
+        } else if (expressive) {
             shift.fill(p.primary, p.accent)
             caps.tint(shift, p.onPrimary, p.onAccent)
         } else {
-            shift.fill(modifier)
-            caps.tint(shift, p.modifierInk)
+            shift.fill(ink)
+            caps.tint(shift, modifier)
         }
     }
 
@@ -1412,13 +1413,13 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     }?.let(context::getString)
     // Gboard's symbols (Pixel 8 emulator): ✓ done, → go, →| next, |← previous, a magnifier, send, else return.
     private fun actionIcon(action: Int) = when (action) {
-        EditorInfo.IME_ACTION_DONE -> R.drawable.ic_action_done
-        EditorInfo.IME_ACTION_GO -> R.drawable.ic_action_go
-        EditorInfo.IME_ACTION_NEXT -> R.drawable.ic_action_next
-        EditorInfo.IME_ACTION_PREVIOUS -> R.drawable.ic_action_previous
-        EditorInfo.IME_ACTION_SEARCH -> R.drawable.ic_action_search
-        EditorInfo.IME_ACTION_SEND -> R.drawable.ic_action_send
-        else -> R.drawable.ic_enter
+        EditorInfo.IME_ACTION_DONE -> icons.check
+        EditorInfo.IME_ACTION_GO -> icons.actionGo
+        EditorInfo.IME_ACTION_NEXT -> icons.actionNext
+        EditorInfo.IME_ACTION_PREVIOUS -> icons.actionPrevious
+        EditorInfo.IME_ACTION_SEARCH -> icons.actionSearch
+        EditorInfo.IME_ACTION_SEND -> icons.actionSend
+        else -> icons.enter
     }
 
     /** The letter a touch types: its own key's, or a neighbour's the word list makes likelier when the

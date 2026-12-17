@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -247,15 +246,22 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     }
     var tool by rememberSaveable { mutableStateOf<String?>(null) }
     var studioParent by rememberSaveable { mutableStateOf(Page.Home) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var searchResult by rememberSaveable { mutableStateOf<Page?>(null) }
+    var fromStudio by rememberSaveable { mutableStateOf(false) }
+    var panel by rememberSaveable { mutableStateOf<AppearancePanel?>(null) }
     fun studio(name: String? = null) {
-        if (page != Page.Studio) studioParent = if (page == Page.Keyboard) Page.Keyboard else Page.Home
+        fromStudio = page == Page.Studio
+        if (!fromStudio) studioParent = page
         tool = name
         open(Page.Studio)
     }
     fun back() {
         when {
-            page == Page.Studio && tool != null -> tool = null
-            page == Page.Studio -> open(studioParent)
+            panel != null -> panel = null
+            page == Page.Studio && tool != null && fromStudio -> tool = null
+            page == Page.Studio -> { tool = null; open(studioParent) }
+            page == searchResult -> { searchResult = null; studioParent = Page.Home; open(Page.Studio) }
             else -> open(page.parent)
         }
     }
@@ -264,36 +270,55 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter) {
         key(page, tool) {
-            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp),
+            val scroll = key(panel) { rememberScrollState() }
+            Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(scroll)
+                .padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (page == Page.Home) SettingsMark() else SettingsBackButton { back() }
-                    SettingsHeading(when {
-                        page == Page.Licence -> licence
-                        page == Page.Studio && tool != null -> tool.orEmpty()
-                        else -> stringResource(page.title)
-                    })
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (page == Page.Home) {
-                        val steps = if (setup.chosen) 0 else 1
-                        val status = when {
-                            steps > 0 -> pluralStringResource(R.plurals.home_finish_setup, steps, steps)
-                            else -> "On device  ·  No internet permission"
+                        SettingsMark()
+                        Column {
+                            SettingsHeading(stringResource(page.title))
+                            if (setup.chosen) Label("On device  ·  No internet permission", size = 14, muted = true, lines = Int.MAX_VALUE)
                         }
-                        Row((if (steps > 0) Modifier.clickable(role = Role.Button) { setupPage(1) } else Modifier)
-                            .heightIn(min = if (steps > 0) 48.dp else 26.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (steps == 0) Image(painterResource(R.drawable.ic_check), null, Modifier.size(16.dp),
-                                colorFilter = ColorFilter.tint(colors.primary))
-                            Spacer(Modifier.width(4.dp))
-                            Label(status, muted = true, size = 14, lines = Int.MAX_VALUE)
-                        }
+                    } else {
+                        SettingsBackButton { back() }
+                        SettingsHeading(when {
+                            page == Page.Licence -> licence
+                            panel != null -> requireNotNull(panel).title
+                            page == Page.Studio && tool != null -> tool.orEmpty()
+                            else -> stringResource(page.title)
+                        })
                     }
                 }
                 when (page) {
-                    Page.Studio -> StudioPage(tool, { studio(it) }, { open(Page.valueOf(it)) })
+                    Page.Studio -> if (tool == APPEARANCE) {
+                        ThemeStudio(panel, revision) { panel = it }
+                    } else StudioPage(tool, query, { query = it }, { studio(it) }) {
+                        val destination = Page.valueOf(it)
+                        searchResult = destination
+                        open(destination)
+                    }
                     Page.Home -> {
-                        StudioBanner { studio() }
-                        Card { StudioShortcutRows { studio(it) } }
+                        if (!setup.chosen) Card {
+                            Entry(pluralStringResource(R.plurals.home_finish_setup, 1, 1), action = { setupPage(1) })
+                        }
+                        Card { Entry(stringResource(R.string.studio), "Search settings and tools", action = { query = ""; studio() }) }
+                        Card {
+                            StudioShortcutRows { studio(it) }
+                            Rule()
+                            Entry(stringResource(Page.Keyboard.title), "Layout, corrections and key sounds", action = { open(Page.Keyboard) })
+                        }
+                        Card {
+                            Entry(stringResource(Page.Dictation.title), "Dictate or change voice settings", action = { open(Page.Dictation) })
+                            Rule()
+                            Entry(stringResource(Page.Privacy.title), "Stored data and permissions", action = { open(Page.Privacy) })
+                            Rule()
+                            Entry(stringResource(Page.Labs.title), "Advanced settings", action = { open(Page.Labs) })
+                        }
+                        if (testOnHome) PracticeCard(practice) { practice = it }
+                    }
+                    Page.Dictation -> {
                         HomeDictationBar(phase, dictate, cancel)
                         if (transcript.isNotEmpty()) Card {
                             SelectionContainer { Label(transcript, mod = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), lines = Int.MAX_VALUE) }
@@ -308,19 +333,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             }
                         }
                         if (notice != null) Label(notice, muted = true, size = 14, lines = 3)
-                        if (testOnHome) PracticeCard(practice) { practice = it }
-                        Card {
-                            listOf(Page.Keyboard, Page.Dictation, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
-                                if (i != 0) Rule()
-                                Entry(stringResource(dest.title), action = { open(dest) })
-                            }
-                        }
-                        Card {
-                            Entry(stringResource(R.string.home_keyboard_settings), value = "↗", action = systemSettings)
-                            Rule(); Entry(stringResource(R.string.home_run_setup), action = { setupPage(1) })
-                        }
-                    }
-                    Page.Dictation -> {
                         Card {
                             Entry(stringResource(R.string.settings_style), value = stringResource(style.label), action = { open(Page.Styles) })
                             Rule(); Toggle(stringResource(R.string.dictation_lowercase), stringResource(R.string.dictation_lowercase_detail),
@@ -366,11 +378,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.Keyboard -> {
                         Card {
-                            Entry(stringResource(R.string.studio), action = { studio() })
-                            Rule()
-                            StudioShortcutRows { studio(it) }
-                        }
-                        Card {
                             Entry(stringResource(R.string.settings_keyboard_layout),
                                 if (selectedLayout == null) stringResource(R.string.settings_layout_follows, automatic.label) else null,
                                 selectedLayout?.label ?: stringResource(R.string.settings_automatic), { open(Page.Layout) })
@@ -389,7 +396,8 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Rule(); Entry("Private dictionary", "Manage words and shortcuts", action = { studio("Private data") })
                         }
                         Card {
-                            Toggle(stringResource(R.string.settings_popups), stringResource(R.string.settings_popups_detail), popups) { typing.popups = it }
+                            KeyClickRows(typing, revision)
+                            Rule(); Toggle(stringResource(R.string.settings_popups), stringResource(R.string.settings_popups_detail), popups) { typing.popups = it }
                             Rule(); Toggle(stringResource(R.string.settings_haptics), stringResource(R.string.settings_haptics_detail), haptics) { typing.haptics = it }
                             Rule()
                             Toggle("Show microphone key", "Typing works without microphone permission.",
@@ -397,12 +405,16 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         }
                         // With Labs › Keyboard › Test keyboard on Home, the field is on Home instead.
                         if (!testOnHome) PracticeCard(practice) { practice = it }
+                        Card {
+                            Entry("Android keyboard settings", value = "↗", action = systemSettings)
+                            Rule(); Entry(stringResource(R.string.home_run_setup), action = { setupPage(1) })
+                        }
                     }
                     Page.Privacy -> {
                         // A statement, not rows that look tappable.
                         // The promise is never cut short: it wraps, with the lock beside its first line.
                         Row(verticalAlignment = Alignment.Top) {
-                            Image(painterResource(R.drawable.ic_lock), null, Modifier.padding(top = 3.dp).size(15.dp), colorFilter = ColorFilter.tint(colors.onSurface))
+                            Image(painterResource(LocalIcons.current.lock), null, Modifier.padding(top = 3.dp).size(15.dp), colorFilter = ColorFilter.tint(colors.onSurface))
                             Spacer(Modifier.width(8.dp)); Label("This keyboard has no internet permission.", weight = FontWeight.Medium, lines = Int.MAX_VALUE)
                         }
                         Label("The app you type in receives your text. Clipboard history, learned words and voice corrections are optional. Avoid them in sensitive apps.", muted = true, lines = Int.MAX_VALUE)
@@ -679,9 +691,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Toggle(stringResource(R.string.recent_languages_first),
                                     stringResource(R.string.recent_languages_first_detail),
                                     recentLanguagesFirst) { typing.recentLanguagesFirst = it }
-                                Rule()
-                                // Labs › Keyboard › Key click volume: off, the keys click at the phone's own level.
-                                KeyClickRows(typing, revision)
                                 Rule()
                                 // Labs › Keyboard › Keypress vibration strength: off, typing taps are the phone's usual tap.
                                 KeyVibrationRows(typing, revision)
