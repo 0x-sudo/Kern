@@ -6,9 +6,8 @@ import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.FilterChip
@@ -87,10 +86,9 @@ internal fun ThemeStudio() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label("Build a keyboard that looks and feels right for each profile.", lines = Int.MAX_VALUE)
         StudioChoices("Edit profile", profile, TypingProfile.entries.map { it.name }, { it }) { profileOverride = it }
         Card {
-            Toggle("Use Theme Studio", "$profile · ${if (style.enabled) "Applied to the keyboard" else "Preview only"}", style.enabled) {
+            Toggle("Use this theme for $profile", if (style.enabled) "Changes apply as you edit." else "Preview only. Turn on to apply changes.", style.enabled) {
                 save(style.copy(enabled = it))
             }
         }
@@ -105,8 +103,9 @@ internal fun ThemeStudio() {
         if (lighting == StudioLighting.Oled && style.palette != StudioPalette.Oled)
             Label("OLED preview shows the OLED palette. Choose OLED below to use it.", muted = true, size = 13, lines = Int.MAX_VALUE)
 
-        StudioHeading("Palette")
-        StudioChoices("Palette", style.palette, StudioPalette.entries, { it.label }) {
+        StudioChoices("Palette", style.palette, StudioPalette.entries, { it.label }, swatch = {
+            expressivePalette(it, paints === darkPaints || paints === oledPaints, wallpaper)?.primary
+        }) {
             save(style.copy(palette = it))
             if (it == StudioPalette.Oled) lighting = StudioLighting.Oled
             else if (lighting == StudioLighting.Oled) lighting = StudioLighting.Phone
@@ -165,12 +164,20 @@ private fun StudioHeading(text: String) {
     Label(text, size = 18, weight = FontWeight.SemiBold, mod = Modifier.semantics { heading() })
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun <T> StudioChoices(title: String, selected: T, options: List<T>, label: (T) -> String, pick: (T) -> Unit) {
+private fun <T> StudioChoices(title: String, selected: T, options: List<T>, label: (T) -> String,
+                              swatch: (T) -> Int? = { null }, pick: (T) -> Unit) {
     Column {
         Label(title, size = 13, muted = true)
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            for (option in options) FilterChip(selected = option == selected, onClick = { pick(option) }, label = { Text(label(option)) })
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (option in options) {
+                val color = swatch(option)
+                FilterChip(selected = option == selected, onClick = { pick(option) }, label = { Text(label(option)) },
+                    leadingIcon = if (color == null) null else {
+                        { Box(Modifier.size(16.dp).background(Color(color), CircleShape)) }
+                    })
+            }
         }
     }
 }
