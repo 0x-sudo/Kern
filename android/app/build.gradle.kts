@@ -199,13 +199,19 @@ kotlin.compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget
 tasks.matching { it.name in setOf("packageRelease", "packageReleaseBundle", "signReleaseBundle", "bundleRelease", "assembleRelease") }
     .configureEach { dependsOn(requireUploadKey) }
 tasks.matching { it.name in setOf("packagePreview", "assemblePreview") }.configureEach { dependsOn(requirePreviewKey) }
-// Unmodified InterVariable.ttf from rsms/inter v4.1, stored locally for offline builds.
-val verifyInter by tasks.registering {
-    val font = file("src/main/res/font/inter_variable.ttf")
-    inputs.file(font)
+// Bundle both fonts so the keyboard never needs a font provider.
+val verifyFonts by tasks.registering {
+    val fonts = mapOf(
+        "inter_variable" to "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf",
+        "google_sans_flex" to "a9ac770798857d5e8ac593ced42b22e40a7c08cec98319f92b0eccc2783a77ba",
+    ).mapKeys { file("src/main/res/font/${it.key}.ttf") }
+    inputs.files(fonts.keys)
+    inputs.property("checksums", fonts.values.toList())
     doLast {
-        check(MessageDigest.getInstance("SHA-256").digest(font.readBytes()).joinToString("") { "%02x".format(it) }
-            == "4989b125924991b90d05b2d16e0e388c48f7d5bb8b30539bbf9c755278d0ccaf") { "Inter v4.1 checksum mismatch" }
+        for ((font, expected) in fonts) {
+            val hash = MessageDigest.getInstance("SHA-256").digest(font.readBytes()).joinToString("") { "%02x".format(it) }
+            check(hash == expected) { "Unexpected font: ${font.name}" }
+        }
     }
 }
 // Pin the licensed HXTM files. An older prototype word-pair list cannot slip into an APK.
@@ -225,7 +231,7 @@ val verifyTypingModels by tasks.registering {
         }
     }
 }
-tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictationSounds, verifyInter, verifyTypingModels) }
+tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictationSounds, verifyFonts, verifyTypingModels) }
 // Every native library the APK ships, Hex's own and AndroidX's prebuilt ones, gets the check Hex's get when they are built
 // (src/main/cpp/check-imports.cmake): no call that starts, replaces or traces a process or loads a shared object, and
 // nothing exported but JNI entry points.
