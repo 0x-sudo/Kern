@@ -3,18 +3,18 @@
     <string name="offline_models_bundled">Whisper Tiny</string>
     <string name="offline_models_small">Whisper small · Multilingual</string>
     <string name="offline_models_parakeet">Parakeet · English only</string>
-    <string name="offline_models_import_english">Install and enable Parakeet to use it for English.</string>
-    <string name="offline_models_auto">Pick the English model for this phone</string>
-    <string name="offline_models_auto_detail">If English dictation is consistently slow, enable Parakeet once installed. Kern keeps only timings and counts.</string>
-    <string name="offline_models_compare">Compare models on this phone</string>
-    <string name="offline_models_compare_detail">Decode the same built-in clip with each active pack. Memory is one sample of app usage, after decoding.</string>
+    <string name="offline_models_import_english">Enable Parakeet for English.</string>
+    <string name="offline_models_auto">Auto-select English model</string>
+    <string name="offline_models_auto_detail">Use Parakeet if English stays slow. Saves timings and counts only.</string>
+    <string name="offline_models_compare">Compare voice models</string>
+    <string name="offline_models_compare_detail">Same clip. Memory sampled after decoding.</string>
     <string name="offline_models_result">%1$d ms · %2$d MiB app memory · %3$d MB file · %4$s</string>
     <string name="offline_models_matched">phrase matched</string>
     <string name="offline_models_mismatch">phrase did not match</string>
     <string name="offline_models_working">Checking speech packs…</string>
     <string name="offline_models_local_file_error">Choose a readable file from internal storage or Downloads.</string>
-    <string name="offline_models_wrong_file">This file does not match the model type, size, or checksum.</string>
-    <string name="offline_models_low_space">There is not enough space to import this pack.</string>
-    <string name="offline_models_check_failed">The model could not pass the test phrase. Try again with more memory available.</string>
+    <string name="offline_models_wrong_file">Wrong file, size or checksum.</string>
+    <string name="offline_models_low_space">Not enough storage.</string>
+    <string name="offline_models_check_failed">Test phrase failed. Free memory and retry.</string>
     <string name="offline_models_storage_error">Kern could not update the model file.</string>
 </resources>

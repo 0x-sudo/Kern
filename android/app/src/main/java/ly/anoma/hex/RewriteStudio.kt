@@ -4,20 +4,25 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
@@ -49,6 +57,7 @@ private enum class Edit(val label: Int, val instruction: String) {
     FrenchEnglish(R.string.rewrite_fr_en, "Translate from French to English."),
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun RewriteStudio() {
     val context = LocalContext.current.applicationContext
@@ -57,7 +66,7 @@ internal fun RewriteStudio() {
     var modelInfo by remember { mutableStateOf(false) }
     var packBusy by remember { mutableStateOf(false) }
     var working by remember { mutableStateOf(false) }
-    var menu by remember { mutableStateOf(false) }
+    var choosingEdit by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(Edit.Shorter) }
     var source by remember { mutableStateOf("") }
     var draft by remember { mutableStateOf<String?>(null) }
@@ -73,9 +82,11 @@ internal fun RewriteStudio() {
         }
     }
 
-    Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.rewrite_intro))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Text(stringResource(R.string.rewrite_intro), style = MaterialTheme.typography.bodyMedium)
+    val enabled = installed && LocalRewrite.enabled(context)
+    SettingsPanel {
+        StudioPanelTitle("Local model")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (installed) {
                 TextButton(enabled = !packBusy && !working, onClick = {
                     packBusy = true
@@ -87,20 +98,28 @@ internal fun RewriteStudio() {
                     }
                 }) { Text(stringResource(R.string.rewrite_remove)) }
             } else {
-                Button(enabled = !packBusy, onClick = { pick.launch(arrayOf("*/*")) }) {
+                Button(
+                    enabled = !packBusy, shapes = ButtonDefaults.shapesFor(40.dp),
+                    onClick = { pick.launch(arrayOf("*/*")) },
+                ) {
                     Text(stringResource(R.string.rewrite_import))
                 }
             }
             TextButton(onClick = { modelInfo = true }) { Text(stringResource(R.string.rewrite_pack_info)) }
         }
-        if (packBusy) Text(stringResource(R.string.rewrite_pack_working))
-        if (installed && !LocalRewrite.enabled(context)) Text("Enable Qwen in Languages & models.")
-        if (installed && LocalRewrite.enabled(context)) {
+        if (packBusy) {
+            Text(stringResource(R.string.rewrite_pack_working), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+        if (installed && !enabled) Text("Enable Qwen in Languages & models.")
+    }
+    if (enabled) {
+        SettingsPanel {
             OutlinedTextField(
                 value = source,
                 onValueChange = { source = it; draft = null; status = null },
                 readOnly = working,
                 label = { Text(stringResource(R.string.rewrite_source)) },
+                shape = MaterialTheme.shapes.large,
                 supportingText = {
                     Text(stringResource(R.string.rewrite_length, source.length, REWRITE_TEXT_LIMIT))
                 },
@@ -109,21 +128,12 @@ internal fun RewriteStudio() {
                 maxLines = 6,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box {
-                    TextButton(enabled = !working, onClick = { menu = true }) { Text(stringResource(edit.label)) }
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        Edit.entries.forEach { item ->
-                            DropdownMenuItem(text = { Text(stringResource(item.label)) }, onClick = {
-                                edit = item
-                                draft = null
-                                status = null
-                                menu = false
-                            })
-                        }
-                    }
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
+                    onClick = { choosingEdit = true }, enabled = !working, shapes = ButtonDefaults.shapesFor(40.dp),
+                ) { Text(stringResource(edit.label)) }
                 Button(
+                    shapes = ButtonDefaults.shapesFor(40.dp),
                     enabled = !working && !packBusy && source.isNotBlank() && source.length <= REWRITE_TEXT_LIMIT,
                     onClick = {
                         working = true
@@ -139,25 +149,65 @@ internal fun RewriteStudio() {
                     },
                 ) { Text(stringResource(if (working) R.string.rewrite_working else R.string.rewrite_try)) }
             }
-            draft?.let { RewriteComparison(source, it) }
         }
-        status?.let { Text(stringResource(it)) }
+        draft?.let { RewriteComparison(source, it) }
+    }
+    status?.let {
+        SettingsPanel {
+            Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        }
+    }
+    if (choosingEdit) {
+        ModalBottomSheet(
+            onDismissRequest = { choosingEdit = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SectionTitle("Choose an edit")
+                Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    for ((group, edits) in listOf("Rewrite" to Edit.entries.take(3), "Translate" to Edit.entries.drop(3))) {
+                        SectionTitle(group)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (item in edits) {
+                                ChoiceChip(text = stringResource(item.label), selected = edit == item) {
+                                    edit = item
+                                    draft = null
+                                    status = null
+                                    choosingEdit = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
     if (modelInfo) {
-        AlertDialog(
+        ModalBottomSheet(
             onDismissRequest = { modelInfo = false },
-            title = { Text(stringResource(R.string.rewrite_pack_info)) },
-            text = {
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SectionTitle(stringResource(R.string.rewrite_pack_info))
+                Text(stringResource(R.string.rewrite_pack_about))
                 SelectionContainer {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(stringResource(R.string.rewrite_pack_about))
+                    SettingsPanel {
                         Text(REWRITE_PACK_URL)
                         Text(stringResource(R.string.rewrite_pack_hash, REWRITE_PACK_SHA256))
                     }
                 }
-            },
-            confirmButton = { TextButton(onClick = { modelInfo = false }) { Text(stringResource(android.R.string.ok)) } },
-        )
+                TextButton(onClick = { modelInfo = false }) { Text(stringResource(android.R.string.ok)) }
+            }
+        }
     }
 }
 
@@ -166,9 +216,13 @@ internal fun RewriteComparison(source: String, draft: String) {
     val (before, after) = remember(source, draft) { RewriteReview.diff(source, draft) }
     val warnings = remember(source, draft) { RewriteReview.warnings(source, draft) }
     val palette = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (warnings.isNotEmpty()) {
-            Text(stringResource(R.string.rewrite_review_warning), color = palette.error)
+    if (warnings.isNotEmpty()) {
+        SettingsPanel {
+            Text(
+                stringResource(R.string.rewrite_review_warning),
+                style = MaterialTheme.typography.titleMedium,
+                color = palette.error,
+            )
             for (warning in warnings) {
                 Text(stringResource(when (warning) {
                     RewriteReview.Warning.Numbers -> R.string.rewrite_check_numbers
@@ -178,24 +232,28 @@ internal fun RewriteComparison(source: String, draft: String) {
                 }))
             }
         }
-        SelectionContainer {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.rewrite_original), style = MaterialTheme.typography.labelLarge)
-                    val removed = SpanStyle(background = palette.errorContainer, color = palette.onErrorContainer,
-                        textDecoration = TextDecoration.LineThrough)
-                    Text(buildAnnotatedString {
-                        for (part in before) if (part.changed) withStyle(removed) { append(part.text) } else append(part.text)
-                    })
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.rewrite_draft), style = MaterialTheme.typography.labelLarge)
-                    val added = SpanStyle(background = palette.primaryContainer, color = palette.onPrimaryContainer,
-                        textDecoration = TextDecoration.Underline)
-                    Text(buildAnnotatedString {
-                        for (part in after) if (part.changed) withStyle(added) { append(part.text) } else append(part.text)
-                    })
-                }
+    }
+    SelectionContainer {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            SettingsPanel {
+                StudioPanelTitle(stringResource(R.string.rewrite_original))
+                val removed = SpanStyle(
+                    background = palette.errorContainer, color = palette.onErrorContainer,
+                    textDecoration = TextDecoration.LineThrough,
+                )
+                Text(buildAnnotatedString {
+                    for (part in before) if (part.changed) withStyle(removed) { append(part.text) } else append(part.text)
+                })
+            }
+            SettingsPanel {
+                StudioPanelTitle(stringResource(R.string.rewrite_draft))
+                val added = SpanStyle(
+                    background = palette.primaryContainer, color = palette.onPrimaryContainer,
+                    textDecoration = TextDecoration.Underline,
+                )
+                Text(buildAnnotatedString {
+                    for (part in after) if (part.changed) withStyle(added) { append(part.text) } else append(part.text)
+                })
             }
         }
     }

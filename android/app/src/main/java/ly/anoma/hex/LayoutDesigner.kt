@@ -2,6 +2,7 @@ package ly.anoma.hex
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -13,7 +14,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,8 +25,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -73,14 +76,9 @@ internal fun LayoutDesigner() {
     var switchTo by remember { mutableStateOf<String?>(null) }
     var hasEdits by remember { mutableStateOf(false) }
 
-    Text("Layout designer", style = MaterialTheme.typography.titleMedium)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        KeyDesign.profiles.forEach { target ->
-            FilterChip(profile == target, {
-                if (profile != target) {
-                    if (hasEdits) switchTo = target else profile = target
-                }
-            }, label = { Text(target) })
+    ConnectedChoices(KeyDesign.profiles, profile, profiles = true) { target ->
+        if (profile != target) {
+            if (hasEdits) switchTo = target else profile = target
         }
     }
     key(profile) { ProfileLayoutEditor(profile, inherited, typing) { hasEdits = it } }
@@ -177,29 +175,28 @@ private fun ProfileLayoutEditor(profile: String, inherited: DesignedLayout, typi
 
     val shown = if (preview && compare && dirty) saved ?: inherited else draft
     val modelNote = when {
-        !shown.supportsTyping -> "Tap typing only. No matching suggestions or swipe model for these letters."
-        !typing.swipe -> "${shown.language.label} suggestions supported. Swipe typing is off in Keyboard settings."
-        else -> "${shown.language.label} suggestions and swipe typing supported in eligible fields."
+        !shown.supportsTyping -> "Tap typing only. These letters have no suggestions or swipe model."
+        !typing.swipe -> "${shown.language.label} suggestions. Swipe typing is off."
+        else -> "${shown.language.label} suggestions and swipe typing in eligible fields."
     }
-    Text(modelNote, style = MaterialTheme.typography.bodySmall)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!preview, { preview = false }, label = { Text("Edit") })
-        FilterChip(preview, { preview = true }, label = { Text("Preview") })
-        if (preview && dirty) FilterChip(compare, { compare = !compare }, label = { Text("Show saved layout") })
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ChoiceChip("Edit", !preview) { preview = false }
+        ChoiceChip("Preview", preview) { preview = true }
     }
 
     if (preview) {
+        if (dirty) ChoiceChip("Show saved layout", compare) { compare = !compare }
         LayoutPractice(shown, typing)
     } else {
-        Text("Hold and drag a key onto another to swap. Or tap a key to edit it or move it to a row.", style = MaterialTheme.typography.bodySmall)
+        Text("Drag after a hold or tap two keys to swap.", style = MaterialTheme.typography.bodySmall)
         LayoutBoard(draft, typing, selected, { key ->
             val first = selected
             if (first == null || first == key) selected = if (first == null) key else null
             else { update(draft.swap(first, key)); selected = first }
         }, drag = { from, to -> update(draft.swap(from, to)); selected = from })
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.animateContentSize().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             selected?.let { key ->
-                TextButton(onClick = { editing = true }) { Text("Edit $key") }
+                FilledTonalButton(onClick = { editing = true }) { Text("Edit $key") }
                 draft.rows.indices.forEach { row ->
                     val canMove = draft.move(key, row) != draft
                     TextButton(onClick = { update(draft.move(key, row)) }, enabled = canMove) { Text("Move to row ${row + 1}") }
@@ -207,33 +204,42 @@ private fun ProfileLayoutEditor(profile: String, inherited: DesignedLayout, typi
             }
             TextButton(onClick = { adding = true }) { Text("Add key") }
         }
-        Text("Presets", style = MaterialTheme.typography.titleSmall)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            LayoutPreset.entries.forEach { preset ->
-                TextButton(onClick = { update(preset.layout()); selected = null }) { Text(preset.label) }
+    }
+    Text(modelNote, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+    if (!preview) {
+        SettingsPanel {
+            SectionTitle("Presets")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LayoutPreset.entries.forEach { preset ->
+                    FilledTonalButton(onClick = { update(preset.layout()); selected = null }) { Text(preset.label) }
+                }
             }
         }
         Card {
-            Toggle("Custom flicks", "Allow assigned flicks for this layout when Custom key flicks is on in Reach and gestures.", draft.flicksEnabled,
-                noteLines = Int.MAX_VALUE) {
+            Toggle("Custom flicks", "Requires Custom key flicks in Reach and gestures.", draft.flicksEnabled) {
                 update(draft.copy(flicksEnabled = it))
             }
         }
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { apply(draft) }, enabled = !busy && (dirty || saved == null)) { Text("Save for $profile") }
-        TextButton(onClick = { update(saved ?: inherited); selected = null }, enabled = dirty && !busy) { Text("Undo draft") }
+    SettingsPanel {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { apply(draft) }, enabled = !busy && (dirty || saved == null)) { Text("Save for $profile") }
+            TextButton(onClick = { update(saved ?: inherited); selected = null }, enabled = dirty && !busy) { Text("Undo draft") }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
+            TextButton(onClick = {
+                exporting = LayoutFile.encode(draft)
+                save.launch("hex-key-layout.json")
+            }, enabled = !busy) { Text("Export draft") }
+            TextButton(onClick = { reset = true }, enabled = !busy && saved != null) { Text("Reset $profile") }
+        }
+        message?.let {
+            Text(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }, style = MaterialTheme.typography.bodySmall)
+        }
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        TextButton(onClick = { open.launch(arrayOf("*/*")) }, enabled = !busy) { Text("Import") }
-        TextButton(onClick = {
-            exporting = LayoutFile.encode(draft)
-            save.launch("hex-key-layout.json")
-        }, enabled = !busy) { Text("Export draft") }
-        TextButton(onClick = { reset = true }, enabled = !busy && saved != null) { Text("Reset $profile") }
-    }
-    message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 
     if (reset) AlertDialog(
         onDismissRequest = { reset = false },
@@ -358,12 +364,13 @@ private fun LayoutBoard(
 private fun LayoutCap(text: String, hint: String?, modifier: Modifier, selected: Boolean) {
     val colors = MaterialTheme.colorScheme
     Box(modifier.height(48.dp).padding(horizontal = 2.dp, vertical = 3.dp)
-        .background(if (selected) colors.primaryContainer else colors.surfaceVariant, RoundedCornerShape(6.dp)),
+        .background(if (selected) colors.primaryContainer else colors.surfaceContainerHigh, MaterialTheme.shapes.small),
         contentAlignment = Alignment.Center) {
-        Text(text, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        val ink = if (selected) colors.onPrimaryContainer else colors.onSurface
+        Text(text, style = MaterialTheme.typography.titleMedium, color = ink,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (hint != null) Text(hint, Modifier.align(Alignment.TopEnd).padding(end = 2.dp),
-            style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            color = ink, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -378,8 +385,9 @@ private fun LayoutPractice(layout: DesignedLayout, typing: TypingPreferences) {
         sample = (sample + text).takeLast(240).trimStart { Character.isLowSurrogate(it) }
         shifted = false; options = emptyList(); hint = null
     }
-    Card {
-        Text(sample.ifEmpty { "Try tapping, holding or flicking a key." }, Modifier.padding(12.dp), minLines = 2)
+    Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer) {
+        Text(sample.ifEmpty { "Tap, hold or flick a key." }, Modifier.padding(16.dp),
+            style = MaterialTheme.typography.bodyLarge, minLines = 2)
     }
     val currency = remember(typing.localCurrency) { if (typing.localCurrency) LocalCurrency.local() else null }
     LayoutBoard(layout, typing, null, tap = { char ->
@@ -400,12 +408,12 @@ private fun LayoutPractice(layout: DesignedLayout, typing: TypingPreferences) {
         if (sample.isNotEmpty()) sample = sample.substring(0, sample.offsetByCodePoints(sample.length, -1))
     })
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.forEach { option -> TextButton(onClick = { type(option) }) { Text(option) } }
+        options.forEach { option -> FilledTonalButton(onClick = { type(option) }) { Text(option) } }
         TextButton(onClick = { type(" ") }) { Text("Space") }
         TextButton(onClick = { sample = ""; options = emptyList(); hint = null }) { Text("Clear") }
     }
     hint?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-    Text("Practice here stays on this page. Word swipes use the keyboard in an input field after you save.",
+    Text("To test word swipes, save and use a text field.",
         style = MaterialTheme.typography.bodySmall)
 }
 
@@ -420,11 +428,15 @@ private fun EditLayoutKey(key: DesignedKey, close: () -> Unit, save: (DesignedKe
         options.all { DesignedLayout.action(it) })) && flicks.values.all { it.isEmpty() || DesignedLayout.action(it) }
     AlertDialog(onDismissRequest = close, title = { Text("Edit ${key.key}") }, text = {
         Column(Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Relative width: $width%")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text("Relative width", Modifier.weight(1f))
+                Text("$width%", style = MaterialTheme.typography.labelLarge)
+            }
             Slider(width.toFloat(), { width = it.roundToInt() },
                 valueRange = DesignedLayout.MIN_WIDTH.toFloat()..DesignedLayout.MAX_WIDTH.toFloat(),
                 modifier = Modifier.semantics { contentDescription = "Key width" })
-            Toggle("Custom hold", "Use one text option per line. Leave empty to turn off this key’s hold.", customHold) { customHold = it }
+            Toggle("Custom hold", "One option per line. Leave blank to disable hold.", customHold) { customHold = it }
             if (customHold) OutlinedTextField(holds, { if (it.length <= 144) holds = it },
                 label = { Text("Hold options") }, minLines = 2, maxLines = 4)
             for (direction in DesignedLayout.DIRECTIONS) {

@@ -3,13 +3,13 @@ package ly.anoma.hex
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 private data class Section(val name: String, val hint: String, val tags: String = "")
@@ -39,41 +39,70 @@ private val sections = listOf(
 private val classic = listOf(
     Section("Keyboard", "Height, language, autocorrect and key feedback", "bigger keys popups keyboard layout height auto-capitalisation autocorrect spatial autocorrect swipe typing suggest swear words personal dictionary key pop-ups haptics key sounds click volume mute silent show microphone key mic key permission"),
     Section("Dictation", "Voice language, punctuation and vocabulary", "notes casual spanish verbatim style dictation language lowercase format lists spoken punctuation end with a period translate what i say clean up what i say custom vocabulary word replacements words file"),
-    Section("Labs", "Fine controls for typing and interactions", "calculator suggestions calculate or convert hardware keyboard symbols on letter keys number row local currency emoji suggestions emoji search emoji favourites keyboard tools keyboard tools between words smart quotes delete swiped words letter by letter delete words when held hold delay hold space punctuation after autocorrect space after punctuation click when a hold opens tick while sliding closing quotes take the space swiftkey layout compact german layout hungarian qwerty layout arabic layout learn new words looser fast taps letters over the space bar as spaces whole word one key off adaptive touch clipboard history offer what i just copied password manager suggestions hex key on the left volume in the hex menu recent languages first custom height key colors keypress vibration strength test keyboard on home automatic listens for the language learn from my fixes dictate from quick settings speech recognizer for apps dictation sounds signature voice-only mode answer apps’ speech requests voice bar from the hex menu open as the voice bar"),
+    Section("Labs", "Advanced settings"),
     Section("Privacy", "How Kern handles your data", "licences safety")
 )
 
 @Composable
-internal fun StudioPage(name: String?, query: String, search: (String) -> Unit, open: (String) -> Unit, original: (String) -> Unit) {
+internal fun StudioPage(name: String?, query: String, search: (String) -> Unit, open: (String) -> Unit, original: (Page) -> Unit) {
     if (name == null) {
         OutlinedTextField(query, { search(it.take(100)) }, Modifier.fillMaxWidth(),
-            label = { Text("Find a setting") }, placeholder = { Text("Try “bigger keys”") },
-            singleLine = true, shape = RoundedCornerShape(20.dp))
+            leadingIcon = { Icon(painterResource(LocalIcons.current.actionSearch), null) },
+            trailingIcon = if (query.isEmpty()) null else ({
+                IconButton(onClick = { search("") }) { Icon(painterResource(LocalIcons.current.cancel), "Clear search") }
+            }),
+            label = { Text("Find a setting") }, singleLine = true, shape = RoundedCornerShape(24.dp))
         val words = query.trim().lowercase().split(' ').filter { it.isNotEmpty() }
-        fun Section.matches() = words.all { word -> "${this.name} $hint $tags".contains(word, ignoreCase = true) }
-        val tools = (if (words.isEmpty()) sections else listOf(reach, appearance) + sections).filter { it.matches() }
-        val settings = if (words.isEmpty()) emptyList() else classic.filter { it.matches() }
-        if (tools.isEmpty() && settings.isEmpty()) Text("No matching settings. Try a shorter phrase.")
-        if (tools.isNotEmpty()) Card {
-            tools.forEachIndexed { i, section ->
-                if (i > 0) Rule()
-                Entry(section.name, section.hint, action = { open(section.name) })
-            }
+        fun matches(text: String) = words.all { text.contains(it, ignoreCase = true) }
+        val tools = (if (words.isEmpty()) sections else listOf(reach, appearance) + sections)
+            .filter { matches("${it.name} ${it.hint} ${it.tags}") }
+        val settings = if (words.isEmpty()) emptyList() else classic.filter { matches("${it.name} ${it.hint} ${it.tags}") }
+        val labs = if (words.isEmpty()) emptyList() else Page.entries.filter {
+            it.keywords.isNotEmpty() && matches("Labs ${stringResource(it.title)} ${it.keywords}")
         }
-        if (settings.isNotEmpty()) {
-            Label(stringResource(R.string.home_keyboard_settings), weight = FontWeight.SemiBold,
-                lines = Int.MAX_VALUE, mod = Modifier.padding(horizontal = 16.dp).semantics { heading() })
+        if (tools.isEmpty() && settings.isEmpty() && labs.isEmpty()) Text("No matches")
+        if (settings.isNotEmpty() || labs.isNotEmpty()) {
+            SectionTitle("Settings")
             Card {
                 settings.forEachIndexed { i, section ->
                     if (i > 0) Rule()
-                    Entry(section.name, section.hint, action = { original(section.name) })
+                    Entry(section.name, action = { original(Page.valueOf(section.name)) })
+                }
+                labs.forEachIndexed { i, lab ->
+                    if (i > 0 || settings.isNotEmpty()) Rule()
+                    Entry(stringResource(lab.title), action = { original(lab) })
+                }
+            }
+        }
+        val icons = LocalIcons.current
+        for ((group, entries) in tools.groupBy { section ->
+            when (section.name) {
+                "Profiles", "Private data", "Backup and transfer" -> "My data"
+                "Voice editing", "Long dictation", PACKS, "Rewrite and translate", "Handwriting and images" -> "Voice & text"
+                else -> "Typing"
+            }
+        }) {
+            SectionTitle(group)
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                entries.forEachIndexed { i, section ->
+                    val icon = when (section.name) {
+                        "Profiles" -> icons.settings
+                        "Private data" -> icons.lock
+                        "Backup and transfer" -> icons.download
+                        "Layers", "Templates and tools" -> icons.tools
+                        "Language tools", PACKS -> icons.packs
+                        "Voice editing", "Long dictation" -> icons.mic
+                        "Rewrite and translate" -> icons.stars
+                        "Handwriting and images" -> icons.clipboard
+                        "Accessible typing", REACH -> icons.reach
+                        APPEARANCE -> icons.palette
+                        else -> icons.keyboard
+                    }
+                    SettingsLink(section.name, icon, i, entries.size) { open(section.name) }
                 }
             }
         }
         return
-    }
-    if (name in listOf("Profiles", "Layout designer", REACH, "Layers", "Language tools", "Templates and tools")) {
-        TryKeyboard()
     }
     when (name) {
         "Profiles" -> ProfileSettings()
@@ -90,6 +119,9 @@ internal fun StudioPage(name: String?, query: String, search: (String) -> Unit, 
         "Accessible typing" -> AccessStudio()
         "Typing practice" -> PracticeStudio()
         "Backup and transfer" -> TransferStudio()
+    }
+    if (name in listOf("Profiles", "Layout designer", REACH, "Layers", "Language tools", "Templates and tools")) {
+        TryKeyboard()
     }
 }
 

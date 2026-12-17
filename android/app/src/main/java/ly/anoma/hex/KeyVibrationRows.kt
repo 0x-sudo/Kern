@@ -3,12 +3,10 @@ package ly.anoma.hex
 import android.os.VibratorManager
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,8 +40,6 @@ internal fun KeyVibrationRows(typing: TypingPreferences, revision: Int) {
         return
     }
     val name = stringResource(R.string.key_vibration)
-    val ink = colorResource(R.color.ink)
-    val track = colorResource(R.color.modifier)
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Slider(value = percent.toFloat(),
@@ -54,8 +50,6 @@ internal fun KeyVibrationRows(typing: TypingPreferences, revision: Int) {
             onValueChangeFinished = { typing.keyVibrationPercent = percent },
             valueRange = KeyVibration.MIN.toFloat()..KeyVibration.MAX.toFloat(),
             steps = (KeyVibration.MAX - KeyVibration.MIN) / KeyVibration.STEP - 1,
-            colors = SliderDefaults.colors(thumbColor = ink, activeTrackColor = ink, inactiveTrackColor = track,
-                activeTickColor = track, inactiveTickColor = ink),
             modifier = Modifier.weight(1f).semantics { contentDescription = name })
         Label(stringResource(R.string.key_vibration_percent, percent), size = 14,
             mod = Modifier.widthIn(min = 44.dp))

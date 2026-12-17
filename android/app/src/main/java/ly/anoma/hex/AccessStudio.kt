@@ -2,25 +2,17 @@ package ly.anoma.hex
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -43,24 +35,13 @@ internal fun AccessStudio() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label(stringResource(R.string.access_studio_intro), lines = Int.MAX_VALUE)
+        SectionTitle(stringResource(R.string.access_pad_title))
         Card {
             Column(Modifier.selectableGroup()) {
-                for (method in AccessMethod.entries) {
-                    val selected = settings.method == method
-                    Row(
-                        Modifier.fillMaxWidth().selectable(selected, role = Role.RadioButton) {
-                            save(settings.copy(method = method))
-                        }.heightIn(min = 48.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        RadioButton(selected, onClick = null)
-                        Column {
-                            Label(stringResource(method.title), lines = Int.MAX_VALUE)
-                            Label(stringResource(method.help), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        }
-                    }
+                AccessMethod.entries.forEachIndexed { index, method ->
+                    if (index > 0) Rule()
+                    Entry(stringResource(method.title), stringResource(method.help),
+                        selected = settings.method == method, action = { save(settings.copy(method = method)) })
                 }
             }
             if (settings.method != AccessMethod.Tap) {
@@ -80,7 +61,7 @@ internal fun AccessStudio() {
                 )
             }
         }
-        Label(stringResource(R.string.access_practice), mod = Modifier.semantics { heading() })
+        SectionTitle(stringResource(R.string.access_practice))
         Card {
             Toggle(
                 stringResource(R.string.access_reader_test),
@@ -116,7 +97,7 @@ internal fun AccessStudio() {
 @Composable
 private fun ReaderPractice() {
     var dictation by remember { mutableStateOf<Int?>(null) }
-    Column {
+    SettingsPanel {
         Label(stringResource(R.string.access_reader_steps), lines = Int.MAX_VALUE)
         dictation?.let {
             Label(stringResource(it), lines = Int.MAX_VALUE, mod = Modifier.semantics { liveRegion = LiveRegionMode.Polite })

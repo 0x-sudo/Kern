@@ -1,15 +1,12 @@
 package ly.anoma.hex
 
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +24,7 @@ import ly.anoma.hex.keyboard.LayerPreset
 import ly.anoma.hex.keyboard.LayerPresetStore
 
 /** Content for the Labs settings page; its parent supplies the title and vertical scrolling. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LayerStudio() {
     val context = LocalContext.current
@@ -39,32 +37,18 @@ internal fun LayerStudio() {
     val custom = remember(draft) { LayerPreset.keys(draft) }
     val preview = if (layer == KeyLayer.Custom) custom.orEmpty() else layer.keys
 
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(stringResource(R.string.layer_instructions), style = MaterialTheme.typography.bodyMedium)
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KeyLayer.entries.forEach { choice ->
-                FilterChip(selected = layer == choice, onClick = { layer = choice },
-                    label = { Text(stringResource(choice.label)) })
-            }
+    FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        KeyLayer.entries.forEach { choice ->
+            ChoiceChip(stringResource(choice.label), layer == choice) { layer = choice }
         }
-        Text(stringResource(R.string.layer_preview), style = MaterialTheme.typography.titleSmall)
-        preview.chunked(6).forEach { keys ->
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                keys.forEach { key ->
-                    Text(when (key) {
-                        is LayerKey.Text -> key.value
-                        is LayerKey.Command -> stringResource(key.spoken)
-                    }, style = MaterialTheme.typography.bodyLarge)
-                }
-            }
-        }
-        if (layer == KeyLayer.Custom) {
+    }
+    if (layer == KeyLayer.Custom) {
+        SettingsPanel {
             Text(stringResource(R.string.layer_preset_active, stringResource(active.label)),
-                style = MaterialTheme.typography.bodyMedium)
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                style = MaterialTheme.typography.labelLarge)
+            FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 LayerPreset.entries.forEach { choice ->
-                    FilterChip(selected = preset == choice, onClick = { preset = choice },
-                        label = { Text(stringResource(choice.label)) })
+                    ChoiceChip(stringResource(choice.label), preset == choice) { preset = choice }
                 }
             }
             OutlinedTextField(value = draft, onValueChange = { draft = it },
@@ -84,4 +68,20 @@ internal fun LayerStudio() {
             }
         }
     }
+    SettingsPanel {
+        SectionTitle(stringResource(R.string.layer_preview))
+        FlowRow(Modifier.animateContentSize().fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            preview.forEach { key ->
+                Surface(shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.secondaryContainer) {
+                    Text(when (key) {
+                        is LayerKey.Text -> key.value
+                        is LayerKey.Command -> stringResource(key.spoken)
+                    }, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+    Text(stringResource(R.string.layer_instructions), style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant)
 }

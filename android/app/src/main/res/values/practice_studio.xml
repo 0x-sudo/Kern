@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="practice_title">Practice and accuracy</string>
-    <string name="practice_intro">Try short sample phrases on a practice board. Only totals stay on this phone. The board does not send text to the keyboard or other apps.</string>
-    <string name="practice_taps">Practice taps</string>
-    <string name="practice_swipes">Practice swipes</string>
+    <string name="practice_intro">Only totals are saved on this device.</string>
+    <string name="practice_taps">Taps</string>
+    <string name="practice_swipes">Swipes</string>
     <string name="practice_compare">Compare adaptive touch</string>
-    <string name="practice_compare_note">Optional. Calibrate with 26 taps, then try both conditions on the same samples. Your keyboard stays as it is.</string>
+    <string name="practice_compare_note">26 calibration taps. Your keyboard stays unchanged.</string>
     <string name="practice_calibrate">Calibrate · %1$d taps left</string>
-    <string name="practice_calibrate_note">Tap the highlighted letters at your usual pace. This temporary calibration adjusts only the practice board. It never learns from your typing in other apps.</string>
+    <string name="practice_calibrate_note">Tap each highlighted letter at your usual pace.</string>
     <string name="practice_round">Round %1$d of %2$d · %3$s</string>
     <string name="practice_baseline_tap">Baseline taps</string>
     <string name="practice_adapted_tap">Adaptive taps</string>
     <string name="practice_baseline_swipe">Baseline swipes</string>
     <string name="practice_adapted_swipe">Adaptive swipes</string>
-    <string name="practice_swipe_note">Trace each sample word in one stroke, starting at its first letter. Swipes use the same key positions in both conditions.</string>
-    <string name="practice_tap_note">Tap the letters and spaces in order. If you miss, try again or skip that target.</string>
+    <string name="practice_swipe_note">Swipe each word in one stroke.</string>
+    <string name="practice_tap_note">Tap in order. Retry or skip misses.</string>
     <string name="practice_begin">Start round</string>
     <string name="practice_next_swipe">Swipe: %1$s</string>
     <string name="practice_next_tap">Tap: %1$s</string>
@@ -27,20 +27,20 @@
     <string name="practice_save">Save totals</string>
     <string name="practice_discard">Exit and discard</string>
     <string name="practice_trial_ended">Trial ended. Its calibration was discarded. The practice board measures touch accuracy; it does not test the live keyboard’s autocorrect.</string>
-    <string name="practice_settings">Change the Adaptive touch setting</string>
-    <string name="practice_enabled">Adaptive touch is on. Kern uses its own learning; the practice calibration was discarded.</string>
-    <string name="practice_disabled">Adaptive touch is off. Existing keyboard learning has been kept.</string>
+    <string name="practice_settings">Adjust adaptive touch</string>
+    <string name="practice_enabled">Adaptive touch on. Practice calibration discarded.</string>
+    <string name="practice_disabled">Adaptive touch off. Learning retained.</string>
     <string name="practice_enable">Turn on Adaptive touch in Kern?</string>
     <string name="practice_disable">Turn off Adaptive touch in Kern?</string>
-    <string name="practice_setting_note">This changes the Adaptive touch switch in Labs. It does not copy practice data or reset keyboard learning.</string>
+    <string name="practice_setting_note">Changes Labs only. Practice data stays separate.</string>
     <string name="practice_turn_on">Turn on</string>
     <string name="practice_turn_off">Turn off</string>
     <string name="practice_keep_settings">Keep current setting</string>
     <string name="practice_totals">Saved totals</string>
     <string name="practice_drill_totals">Standalone drills</string>
     <string name="practice_metrics">%1$.1f wpm · %2$.0f%% first try\n%3$d errors · %4$d corrections · %5$d skipped · %6$d rounds</string>
-    <string name="practice_metrics_note">Speed uses five correct characters per word. Errors include misses and skips. A correction is a target you get right after a miss.</string>
+    <string name="practice_metrics_note">5 correct characters = 1 word. Errors include skips. Corrections count successful retries.</string>
     <string name="practice_reset">Reset practice totals</string>
-    <string name="practice_reset_note">Delete all saved drill and comparison totals from this phone?</string>
+    <string name="practice_reset_note">Delete all saved practice totals?</string>
     <string name="practice_reset_confirm">Reset totals</string>
 </resources>

@@ -1,17 +1,24 @@
 package ly.anoma.hex
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -22,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,7 +45,7 @@ import ly.anoma.hex.keyboard.TextTools
 internal fun RecipeStudio() {
     val active = Profiles.active
     if (RecipeRules.profileKey(active) == null) {
-        Text("Recipes are unavailable in the Private profile.")
+        SettingsPanel { Text("Recipes are unavailable in the Private profile.") }
         return
     }
     // Opening a text field in Settings can change the active keyboard profile.
@@ -44,6 +53,7 @@ internal fun RecipeStudio() {
     key(profile) { ProfileRecipes(profile, selectProfile = { profile = it }) }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ProfileRecipes(profile: String, selectProfile: (String) -> Unit) {
     val context = LocalContext.current
@@ -79,26 +89,26 @@ private fun ProfileRecipes(profile: String, selectProfile: (String) -> Unit) {
     val saved = recipes
     val current = draft
     when {
-        loading -> Text("Loading recipes…")
+        loading -> SettingsPanel { Text("Loading recipes…") }
         saved == null -> {
-            RecipeProfileMenu(profile, selectProfile)
-            Text("Could not read recipes for $profile.")
+            RecipeProfiles(profile, selectProfile)
+            SettingsPanel { Text("Could not read recipes for $profile.", color = MaterialTheme.colorScheme.error) }
         }
-        current == null -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            RecipeProfileMenu(profile, selectProfile)
-            Text("Recipes are saved on this device only.")
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = saved.size < RecipeRules.MAX_RECIPES, onClick = {
+        current == null -> {
+            RecipeProfiles(profile, selectProfile)
+            SectionTitle("Saved recipes")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(shapes = ButtonDefaults.shapesFor(40.dp), enabled = saved.size < RecipeRules.MAX_RECIPES, onClick = {
                     editing = null
                     draft = Recipe()
                 }) { Text("New snippet") }
-                TextButton(enabled = saved.size < RecipeRules.MAX_RECIPES, onClick = {
+                FilledTonalButton(shapes = ButtonDefaults.shapesFor(40.dp), enabled = saved.size < RecipeRules.MAX_RECIPES, onClick = {
                     editing = null
                     draft = Recipe(isTool = true)
                 }) { Text("New text tool") }
             }
             if (saved.size == RecipeRules.MAX_RECIPES) Text("This profile has reached its recipe limit.")
-            if (saved.isEmpty()) Text("No saved recipes.")
+            if (saved.isEmpty()) SettingsPanel { Text("No saved recipes.") }
             else Card {
                 saved.forEachIndexed { index, recipe ->
                     if (index > 0) Rule()
@@ -107,7 +117,7 @@ private fun ProfileRecipes(profile: String, selectProfile: (String) -> Unit) {
                         recipe.trigger.isNotEmpty() -> ";${recipe.trigger}"
                         else -> "Snippet"
                     }
-                    Entry(recipe.name, note, titleLines = 2, action = {
+                    Entry(recipe.name, note, action = {
                         editing = recipe
                         draft = recipe
                     })
@@ -115,9 +125,8 @@ private fun ProfileRecipes(profile: String, selectProfile: (String) -> Unit) {
             }
         }
         else -> {
-            Text("Profile: $profile")
             RecipeEditor(
-                current, editing != null, saving, error,
+                profile, current, editing != null, saving, error,
                 canSave = RecipeRules.change(saved, editing, current) != null,
                 change = { draft = it },
                 save = { save(editing, current) },
@@ -129,20 +138,14 @@ private fun ProfileRecipes(profile: String, selectProfile: (String) -> Unit) {
 }
 
 @Composable
-private fun RecipeProfileMenu(profile: String, select: (String) -> Unit) {
-    var open by remember { mutableStateOf(false) }
-    Box {
-        TextButton(onClick = { open = true }) { Text("Profile: $profile") }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            for (choice in RecipeRules.profiles) {
-                DropdownMenuItem(text = { Text(choice) }, onClick = { open = false; select(choice) })
-            }
-        }
-    }
+private fun RecipeProfiles(profile: String, select: (String) -> Unit) {
+    ConnectedChoices(RecipeRules.profiles, profile, profiles = true, choose = select)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecipeEditor(
+    profile: String,
     recipe: Recipe,
     existing: Boolean,
     saving: Boolean,
@@ -158,24 +161,29 @@ private fun RecipeEditor(
     var preview by remember(recipe, sample) { mutableStateOf<String?>(null) }
     var previewing by remember(recipe, sample) { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    SettingsPanel {
+        StudioPanelTitle(if (recipe.isTool) "Text tool" else "Snippet")
+        Text(profile, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         RecipeInput("Name", recipe.name, RecipeRules.MAX_NAME, saving) { change(recipe.copy(name = it)) }
-        if (recipe.isTool) {
-            Text("Runs only on selected text. Operations run in the order shown.")
-            RecipeSteps(recipe.steps, saving) { change(recipe.copy(steps = it)) }
-        } else {
-            RecipeInput("Abbreviation (optional)", recipe.trigger, RecipeRules.MAX_TRIGGER, saving) {
-                change(recipe.copy(trigger = it.removePrefix(";")))
-            }
-            Text("Type a semicolon before the abbreviation, for example ;bug. Use letters A–Z, numbers, _ or -.")
-            RecipeInput("Snippet text", recipe.template, RecipeRules.MAX_INPUT, saving, multiline = true) {
-                change(recipe.copy(template = it))
-            }
-            Text("Use {date}, {time} and {selection} to insert values. Other names, like {steps}, are fields to fill in the keyboard.")
+        if (!recipe.isTool) {
+            RecipeInput("Abbreviation (optional)", recipe.trigger, RecipeRules.MAX_TRIGGER, saving,
+                hint = "Use A–Z, 0–9, _ or -. Type ; first (e.g. ;bug).",
+            ) { change(recipe.copy(trigger = it.removePrefix(";"))) }
+            RecipeInput("Snippet text", recipe.template, RecipeRules.MAX_INPUT, saving, multiline = true,
+                hint = "{date}, {time}, {selection} insert values. Other names, like {steps}, are fill-in fields.",
+            ) { change(recipe.copy(template = it)) }
         }
+    }
+    if (recipe.isTool) {
+        SectionTitle("Operations")
+        Text("Runs on selected text in this order.", style = MaterialTheme.typography.bodyMedium)
+        RecipeSteps(recipe.steps, saving) { change(recipe.copy(steps = it)) }
+    }
+    SettingsPanel {
+        StudioPanelTitle("Preview")
         RecipeInput("Sample selection", sample, RecipeRules.MAX_INPUT, saving, multiline = true) { sample = it }
-        Text("The sample is used for preview only.")
-        TextButton(
+        FilledTonalButton(
+            shapes = ButtonDefaults.shapesFor(40.dp),
             enabled = !saving && !previewing && RecipeRules.valid(recipe) && (!recipe.isTool || sample.isNotEmpty()),
             onClick = {
                 val selection = sample
@@ -190,28 +198,36 @@ private fun RecipeEditor(
                     previewing = false
                 }
             },
-        ) { Text("Preview") }
-        preview?.let { Text(it) }
-        if (error) Text("Could not save the change.")
-        if (!canSave && RecipeRules.valid(recipe)) Text("Use a unique name and abbreviation.")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Button(onClick = save, enabled = canSave && !saving) { Text("Save") }
-            TextButton(onClick = cancel, enabled = !saving) { Text("Cancel") }
-            if (existing) TextButton(onClick = { confirmDelete = true }, enabled = !saving) { Text("Delete") }
+        ) { Text(if (previewing) "Previewing…" else "Preview") }
+        preview?.let {
+            StudioPanelTitle("Result")
+            Text(it)
         }
+    }
+    if (error) Text("Could not save the change.", color = MaterialTheme.colorScheme.error)
+    if (!canSave && RecipeRules.valid(recipe)) {
+        Text("Use a unique name and abbreviation.", color = MaterialTheme.colorScheme.error)
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(onClick = save, enabled = canSave && !saving, shapes = ButtonDefaults.shapesFor(40.dp)) { Text("Save") }
+        TextButton(onClick = cancel, enabled = !saving) { Text("Cancel") }
+        if (existing) TextButton(onClick = { confirmDelete = true }, enabled = !saving) { Text("Delete") }
     }
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             title = { Text("Delete this recipe?") },
             confirmButton = {
-                TextButton(onClick = { confirmDelete = false; delete() }) { Text("Delete") }
+                TextButton(onClick = { confirmDelete = false; delete() }) {
+                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                }
             },
             dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel") } },
         )
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun RecipeSteps(steps: List<RecipeStep>, saving: Boolean, change: (List<RecipeStep>) -> Unit) {
     steps.forEachIndexed { index, step ->
@@ -223,61 +239,76 @@ private fun RecipeSteps(steps: List<RecipeStep>, saving: Boolean, change: (List<
         fun update(replacement: RecipeStep) {
             change(steps.toMutableList().apply { this[index] = replacement })
         }
-        Text("${index + 1}. $name")
-        when (step) {
-            is RecipeStep.Tool -> Unit
-            is RecipeStep.Replace -> {
-                RecipeInput("Find", step.find, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
-                    update(step.copy(find = it))
+        SettingsPanel {
+            StudioPanelTitle("${index + 1}. $name")
+            when (step) {
+                is RecipeStep.Tool -> Unit
+                is RecipeStep.Replace -> {
+                    RecipeInput("Find", step.find, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
+                        update(step.copy(find = it))
+                    }
+                    RecipeInput("Replace with", step.replacement, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
+                        update(step.copy(replacement = it))
+                    }
                 }
-                RecipeInput("Replace with", step.replacement, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
-                    update(step.copy(replacement = it))
+                is RecipeStep.Wrap -> {
+                    RecipeInput("Before", step.before, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
+                        update(step.copy(before = it))
+                    }
+                    RecipeInput("After", step.after, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
+                        update(step.copy(after = it))
+                    }
                 }
             }
-            is RecipeStep.Wrap -> {
-                RecipeInput("Before", step.before, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
-                    update(step.copy(before = it))
-                }
-                RecipeInput("After", step.after, RecipeRules.MAX_ARGUMENT, saving, multiline = true) {
-                    update(step.copy(after = it))
-                }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !saving && index > 0, onClick = {
+                    change(steps.toMutableList().apply { add(index - 1, removeAt(index)) })
+                }) { Text("Move up") }
+                TextButton(enabled = !saving, onClick = {
+                    change(steps.toMutableList().apply { removeAt(index) })
+                }) { Text("Remove step") }
             }
-        }
-        Row {
-            TextButton(enabled = !saving && index > 0, onClick = {
-                change(steps.toMutableList().apply { add(index - 1, removeAt(index)) })
-            }) { Text("Move up") }
-            TextButton(enabled = !saving, onClick = {
-                change(steps.toMutableList().apply { removeAt(index) })
-            }) { Text("Remove step") }
         }
     }
 
     var menu by remember { mutableStateOf(false) }
-    Box {
-        TextButton(enabled = !saving && steps.size < RecipeRules.MAX_STEPS, onClick = { menu = true }) {
-            Text("Add operation")
+    FilledTonalButton(
+        onClick = { menu = true }, shapes = ButtonDefaults.shapesFor(40.dp),
+        enabled = !saving && steps.size < RecipeRules.MAX_STEPS,
+    ) { Text("Add operation") }
+    if (steps.size == RecipeRules.MAX_STEPS) Text("Maximum ${RecipeRules.MAX_STEPS} operations.")
+    if (menu) {
+        fun add(step: RecipeStep) {
+            menu = false
+            change(steps + step)
         }
-        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-            DropdownMenuItem(text = { Text("Replace literal text") }, onClick = {
-                menu = false
-                change(steps + RecipeStep.Replace())
-            })
-            DropdownMenuItem(text = { Text("Wrap text") }, onClick = {
-                menu = false
-                change(steps + RecipeStep.Wrap())
-            })
-            for ((group, names) in TextTools.groups) {
-                for (name in names) {
-                    DropdownMenuItem(text = { Text("$name · $group") }, onClick = {
-                        menu = false
-                        change(steps + RecipeStep.Tool(name))
-                    })
+        ModalBottomSheet(
+            onDismissRequest = { menu = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                SectionTitle("Add operation")
+                Card {
+                    Entry("Replace literal text", action = { add(RecipeStep.Replace()) }, value = "")
+                    Rule()
+                    Entry("Wrap text", action = { add(RecipeStep.Wrap()) }, value = "")
+                }
+                for ((group, names) in TextTools.groups) {
+                    SectionTitle(group)
+                    Card {
+                        names.forEachIndexed { index, name ->
+                            if (index > 0) Rule()
+                            Entry(name, action = { add(RecipeStep.Tool(name)) }, value = "")
+                        }
+                    }
                 }
             }
         }
     }
-    if (steps.size == RecipeRules.MAX_STEPS) Text("Maximum ${RecipeRules.MAX_STEPS} operations.")
 }
 
 @Composable
@@ -287,6 +318,7 @@ private fun RecipeInput(
     limit: Int,
     saving: Boolean,
     multiline: Boolean = false,
+    hint: String? = null,
     change: (String) -> Unit,
 ) {
     OutlinedTextField(
@@ -295,7 +327,14 @@ private fun RecipeInput(
         modifier = Modifier.fillMaxWidth(),
         enabled = !saving,
         label = { Text(label) },
+        shape = MaterialTheme.shapes.large,
+        supportingText = if (hint == null) null else ({ Text(hint) }),
         singleLine = !multiline,
         maxLines = if (multiline) 5 else 1,
     )
+}
+
+@Composable
+internal fun StudioPanelTitle(text: String) {
+    Text(text, Modifier.semantics { heading() }, style = MaterialTheme.typography.titleMedium)
 }

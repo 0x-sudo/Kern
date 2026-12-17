@@ -1,12 +1,16 @@
 package ly.anoma.hex.words
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.Text
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,25 +18,22 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ly.anoma.hex.Action
 import ly.anoma.hex.Card
+import ly.anoma.hex.ChoiceChip
+import ly.anoma.hex.SectionTitle
+import ly.anoma.hex.SettingsHeading
 import ly.anoma.hex.Label
 import ly.anoma.hex.R
 import ly.anoma.hex.Rule
@@ -48,12 +49,11 @@ private const val shownExamples = 3
 internal fun WordsSheet(model: WordsModel, done: () -> Unit) {
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            .padding(horizontal = 16.dp).padding(top = 12.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             val state = model.state
             Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                 val added = state is WordsModel.State.Added && !state.merged.summary.nothingNew
-                Label(stringResource(if (added) R.string.words_added_title else R.string.words_sheet_title),
-                    size = 26, weight = FontWeight.SemiBold, lines = 2, mod = Modifier.semantics { heading() })
+                SettingsHeading(stringResource(if (added) R.string.words_added_title else R.string.words_sheet_title))
             }
             when (state) {
                 null, WordsModel.State.Reading -> Label(stringResource(R.string.words_reading), muted = true)
@@ -143,7 +143,7 @@ private fun Review(model: WordsModel, review: WordsModel.State.Review, cancel: (
 
 @Composable private fun Section(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Label(title, muted = true, size = 14, mod = Modifier.padding(start = 16.dp))
+        SectionTitle(title)
         Card(content = content)
     }
 }
@@ -153,30 +153,18 @@ private fun Review(model: WordsModel, review: WordsModel.State.Review, cancel: (
         Label(WordsText.shown(clash.heard), weight = FontWeight.Medium, lines = 2)
         Label(stringResource(R.string.words_yours, WordsText.shown(clash.yours)), muted = true, size = 13, lines = 3)
         Label(stringResource(R.string.words_theirs, WordsText.shown(clash.theirs)), muted = true, size = 13, lines = 3)
-        Row(Modifier.selectableGroup()) {
-            Choice(stringResource(R.string.words_keep_mine), !theirs) { choose(false) }
-            Choice(stringResource(R.string.words_use_this), theirs) { choose(true) }
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(stringResource(R.string.words_keep_mine), !theirs) { choose(false) }
+            ChoiceChip(stringResource(R.string.words_use_this), theirs) { choose(true) }
         }
     }
 }
 
-@Composable private fun Choice(text: String, selected: Boolean, pick: () -> Unit) {
-    Box(Modifier.heightIn(min = 48.dp).selectable(selected, role = Role.RadioButton, onClick = pick).padding(end = 16.dp),
-        contentAlignment = Alignment.CenterStart) {
-        Label((if (selected) "✓ " else "") + text, size = 15, muted = !selected,
-            weight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-    }
-}
-
-/** A secondary text action and the one primary button, at the end of the row. */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable private fun Buttons(primary: String, onPrimary: () -> Unit, secondary: String? = null, onSecondary: () -> Unit = {}) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-        verticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
         if (secondary != null) Action(secondary, onSecondary)
-        Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primary)
-            .clickable(role = Role.Button, onClick = onPrimary).padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
-            Label(primary, inverted = true, weight = FontWeight.SemiBold)
-        }
+        Button(onClick = onPrimary, shapes = ButtonDefaults.shapesFor(40.dp)) { Text(primary) }
     }
 }
 

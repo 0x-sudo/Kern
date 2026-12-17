@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="vision_privacy">Kern reads text on this device. It does not save your image, handwriting, or result.</string>
+    <string name="vision_privacy">Processed locally. Images, handwriting and results aren’t saved.</string>
     <string name="vision_choose_image">Choose an image</string>
     <string name="vision_ink_label">Handwriting pad</string>
-    <string name="vision_ink_hint">Print one line of English text with a finger or stylus. Separate block letters work best.</string>
+    <string name="vision_ink_hint">Print one line in English. Separate each letter.</string>
     <string name="vision_read_ink">Read handwriting</string>
     <string name="vision_clear">Clear pad</string>
     <string name="vision_undo">Undo stroke</string>

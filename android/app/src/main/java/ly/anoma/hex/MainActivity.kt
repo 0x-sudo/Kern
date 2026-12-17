@@ -183,6 +183,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() { capture.close(); contentResolver.unregisterContentObserver(changed); super.onDestroy() }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -> Unit, choose: () -> Unit,
                         language: PhoneLanguage) {
@@ -214,8 +215,8 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                         Spacer(Modifier.height(16.dp))
                         OnDevice()
                         Spacer(Modifier.height(16.dp))
-                        SettingsHeading("Type on your terms.")
-                        Detail("Start with the keyboard. Voice is optional and runs on this device. Enable it later by tapping Dictate.")
+                        SettingsHeading("Set up Kern")
+                        Detail("Voice is optional.")
                         Spacer(Modifier.height(24.dp))
                         Card {
                             SetupRow(stringResource(R.string.setup_keyboard), stringResource(when {
@@ -224,13 +225,13 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                                 else -> R.string.setup_keyboard_off
                             }), LocalIcons.current.keyboard, ready = setup.chosen)
                             Rule()
-                            SetupRow("Private by design", "Offline typing · optional pack downloads", LocalIcons.current.lock, ready = true)
+                            SetupRow("Downloads", "Only with your approval", LocalIcons.current.lock)
                             Rule()
                             SetupRow(stringResource(R.string.setup_language), languageNote(language), LocalIcons.current.mic)
                         }
                         // Said before Android's own warning, which every keyboard gets, so it isn't a surprise.
                         if (setup.next == Next.Keyboard) Detail(stringResource(R.string.setup_keyboard_warning))
-                        TextButton(onClick = { go(3) }) { Text("Explore settings first") }
+                        TextButton(onClick = { go(3) }) { Text("Settings") }
                     }
                 }
                 if (page == 2 && text.isBlank()) {
@@ -248,7 +249,7 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                                 Next.Try -> go(2)
                             }
                         }
-                    }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                    }, shapes = ButtonDefaults.shapesFor(56.dp), modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
                         Text(stringResource(if (page == 2) R.string.setup_done else next.label),
                             style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
@@ -264,7 +265,6 @@ private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choos
     val keyboard = LocalSoftwareKeyboardController.current
     Spacer(Modifier.height(16.dp))
     SettingsHeading(stringResource(R.string.setup_try_title))
-    Detail("Open the Kern menu for profiles, layers, editing tools and shortcuts.")
     Spacer(Modifier.height(20.dp))
     val focus = remember { FocusRequester() }
     OutlinedTextField(value = text, onValueChange = change,
@@ -297,13 +297,10 @@ private fun SetupRow(title: String, note: String, icon: Int, ready: Boolean = fa
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Text(note, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
-            if (ready) Text(stringResource(R.string.setup_ready), color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelMedium)
         }
     }
 }
 
-/** "100% on device", as the welcome page had it. */
 @Composable private fun OnDevice() {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.background(colors.tertiaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),

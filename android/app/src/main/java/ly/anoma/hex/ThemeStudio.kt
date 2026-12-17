@@ -14,6 +14,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.ToggleButton
+import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
@@ -104,24 +105,23 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
                 Rule()
                 Entry("Sound and touch", action = { open(AppearancePanel.Feedback) })
             }
-            Card { Entry("Preview", "Try typing and test different lighting", action = { open(AppearancePanel.Preview) }) }
-            if (original != style) TextButton(onClick = { store(original) }) { Text("Undo changes for $profile") }
+            Card { Entry("Preview", action = { open(AppearancePanel.Preview) }) }
+            if (original != style) TextButton(onClick = { store(original) }) { Text("Undo $profile changes") }
             return@Column
         }
         if (panel == AppearancePanel.Profile) {
             StudioChoices("Edit profile", profile, TypingProfile.entries.map { it.name }, { it }) { profile = it }
-            Label("Colors, keys and feedback are saved separately for each profile.", muted = true, lines = Int.MAX_VALUE)
+            Label("Each profile has its own theme.", muted = true, lines = Int.MAX_VALUE)
             if (style != StudioStyle()) {
                 Card { Toggle("Use saved theme", null, style.enabled) { store(style.copy(enabled = it)) } }
-                TextButton(onClick = { store(StudioStyle()) }) { Text("Reset $profile theme to defaults") }
+                TextButton(onClick = { store(StudioStyle()) }) { Text("Reset $profile theme") }
             }
             return@Column
         }
         if (panel == AppearancePanel.Preview) {
             TryKeyboard()
-            StudioChoices("Preview lighting", lighting, StudioLighting.entries, { it.label }) { lighting = it }
-            StudioChoices("Preview state", state, StudioPreview.entries, { it.label }) { state = it }
-            Label("These controls only change the preview.", muted = true, lines = Int.MAX_VALUE)
+            StudioChoices("Lighting", lighting, StudioLighting.entries, { it.label }) { lighting = it }
+            StudioChoices("Key state", state, StudioPreview.entries, { it.label }) { state = it }
             return@Column
         }
         if (panel == AppearancePanel.Feedback) {
@@ -130,7 +130,7 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
                 Rule()
                 Toggle(stringResource(R.string.settings_haptics), null, typing.haptics) { typing.haptics = it }
             }
-            Label("Feedback for $profile", muted = true, size = 14)
+            SectionTitle("$profile feedback")
         }
         if (paused && panel != AppearancePanel.Font && panel != AppearancePanel.Icons) {
             Card { Toggle("Use saved theme for $profile", "Turn on to edit this profile.", false) { store(style.copy(enabled = true)) } }
@@ -164,21 +164,21 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
                     if (appFont == StudioFont.Imported) select(StudioFont.GoogleSansFlex)
                 })
                 if (appFont == StudioFont.Imported)
-                    Label("Settings use Google Sans Flex so you can always read the controls.", size = 14, muted = true, lines = Int.MAX_VALUE)
+                    Label("Settings keep Google Sans Flex.", size = 14, muted = true, lines = Int.MAX_VALUE)
             }
             AppearancePanel.Colors -> {
                 val systemSwatch = MaterialTheme.colorScheme.primary.toArgb()
-                StudioChoices("Keyboard colors for $profile", style.palette, StudioPalette.entries, { it.label }, swatch = {
+                StudioChoices("$profile colors", style.palette, StudioPalette.entries, { it.label }, swatch = {
                     if (it == StudioPalette.System) systemSwatch
                     else expressivePalette(it, dark, wallpaper)?.primary
                 }) { save(style.copy(palette = it)) }
                 when (style.palette) {
                     StudioPalette.System -> Label(if (keyColor == KeyColor.Automatic)
-                        "Matches Android’s colors and light or dark mode."
-                        else "Choose Automatic under Labs → Key colors to follow Android.",
+                        "Follows Android."
+                        else "In Labs → Height & colors, set Color to Automatic.",
                         muted = true, size = 14, lines = Int.MAX_VALUE)
                     StudioPalette.Wallpaper -> Label(if (wallpaper == null) "Wallpaper colors unavailable. Using Lagoon."
-                        else "Uses the wallpaper color supplied by Android.", muted = true, size = 14, lines = Int.MAX_VALUE)
+                        else "Follows your wallpaper.", muted = true, size = 14, lines = Int.MAX_VALUE)
                     StudioPalette.Custom -> StudioColorEditor(profile, style, paints, ::save)
                     else -> Unit
                 }
@@ -193,7 +193,7 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
                 }) { save(style.copy(weight = it)) }
                 StudioSlider("Label size", style.labelPercent, 80..130, unit = "%", update = { style = style.copy(enabled = true, labelPercent = it) }, finish = { save(style) })
                 Card {
-                    Toggle("Corner hints", "Hide the corner label while keeping its hold action.", style.hints) { save(style.copy(hints = it)) }
+                    Toggle("Corner hints", "Hold actions stay active.", style.hints) { save(style.copy(hints = it)) }
                     if (style.hints) {
                         Rule()
                         Toggle("Bold hints", null, style.boldHints) { save(style.copy(boldHints = it)) }
@@ -203,7 +203,7 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
                     StudioSlider("Hint size", style.hintPercent, 80..140, unit = "%", update = { style = style.copy(enabled = true, hintPercent = it) }, finish = { save(style) })
                 StudioSlider("Suggestion size", style.stripSize, 12..20, unit = " dp", update = { style = style.copy(enabled = true, stripSize = it) }, finish = { save(style) })
                 Card {
-                    Toggle("Reduce motion", "Keep suggestions steady and skip the swipe fade.", style.reducedMotion) {
+                    Toggle("Reduce motion", "Steady suggestions, no swipe fade.", style.reducedMotion) {
                         save(style.copy(reducedMotion = it))
                     }
                 }
@@ -219,11 +219,12 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
 private fun <T> StudioChoices(title: String, selected: T, options: List<T>, label: (T) -> String,
                               swatch: (T) -> Int? = { null }, pick: (T) -> Unit) {
     Column {
-        Label(title, size = 13, muted = true)
+        SectionTitle(title)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in options) {
                 val color = swatch(option)
                 ToggleButton(checked = option == selected, onCheckedChange = { pick(option) },
+                    colors = ToggleButtonDefaults.toggleButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
                     if (color != null) {
                         Box(Modifier.size(16.dp).background(Color(color), CircleShape))
@@ -240,7 +241,7 @@ private fun <T> StudioChoices(title: String, selected: T, options: List<T>, labe
 private fun StudioSlider(title: String, value: Int, range: IntRange, unit: String, update: (Int) -> Unit, finish: () -> Unit) {
     Column {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Label(title, size = 14)
+            Label(title, size = 14, mod = Modifier.weight(1f))
             Label("$value$unit", size = 14, muted = true)
         }
         Slider(value.toFloat(), { update(it.roundToInt().coerceIn(range)) },
@@ -285,9 +286,9 @@ private fun StudioHaptics(profile: String, style: StudioStyle, typing: TypingPre
     var cue by rememberSaveable(profile) { mutableStateOf(StudioCue.Letter) }
     val pulse = style.patterns[cue] ?: StudioPulse.System
     Card {
-        Toggle("Silent profile", "Turns off keyboard clicks and vibrations for $profile.", style.silent) { save(style.copy(silent = it)) }
+        Toggle("Silent profile", "Mute taps and vibration.", style.silent) { save(style.copy(silent = it)) }
         Rule()
-        Toggle("Custom vibration intensity", "Uses the system’s level when off.", style.intensity != 0, enabled = amplitude) {
+        Toggle("Custom intensity", "Off uses system strength.", style.intensity != 0, enabled = amplitude) {
             save(style.copy(intensity = if (it) 50 else 0))
         }
     }
@@ -304,11 +305,11 @@ private fun StudioHaptics(profile: String, style: StudioStyle, typing: TypingPre
         previewStudioTap(context, typing.haptics, style, cue, typing.vibrationPercent)
     }) { Text("Feel ${cue.label.lowercase()}") }
     Label(when {
-        !available -> "This device does not report a vibrator."
-        !typing.haptics -> "Turn on Kern’s Haptics setting to feel a preview."
+        !available -> "Vibration unavailable."
+        !typing.haptics -> "Enable Haptics to preview."
         style.silent -> "The silent profile is on."
-        !amplitude -> "This device uses short system pulses. Intensity and double pulses may feel the same as a single pulse."
-        else -> "Follows Android’s touch vibration and Do Not Disturb settings."
+        !amplitude -> "This phone may play only single pulses."
+        else -> "Respects Android vibration and Do Not Disturb."
     }, muted = true, size = 13, lines = Int.MAX_VALUE)
 }
 

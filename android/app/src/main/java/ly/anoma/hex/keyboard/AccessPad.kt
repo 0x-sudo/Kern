@@ -1,8 +1,10 @@
 package ly.anoma.hex.keyboard
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -26,10 +28,11 @@ internal class AccessPad(
     private var previewSettings: AccessSettings? = null
     private var visible = false
     private var closing = false
+    private val palette = resources.configuration.studioDark().let { systemColors(context, it).keyboardPalette(it) }
     private val keyGrid = LinearLayout(context)
     private val viewport = ScrollView(context)
-    private val cancel = keyButton()
-    private val select = keyButton()
+    private val cancel = keyButton(action = true)
+    private val select = keyButton(action = true)
     private val buttons = mutableMapOf<AccessKey, Button>()
     private var highlighted: Button? = null
     private var switchKey: Int? = null
@@ -201,7 +204,7 @@ internal class AccessPad(
         highlighted = if (canInteract() && method() == AccessMethod.Scan) buttons[cursor.selected] else null
         highlighted?.let { button ->
             button.foreground = GradientDrawable().apply {
-                cornerRadius = dp(10).toFloat()
+                cornerRadius = dp(16).toFloat()
                 setStroke(dp(3), button.currentTextColor)
             }
             if (button !== cancel && button.isLaidOut) {
@@ -297,7 +300,18 @@ internal class AccessPad(
         dwellPoint = null
     }
 
-    private fun keyButton() = Button(context).apply {
+    private fun keyButton(action: Boolean = false) = Button(context).apply {
+        fun shape(color: Int) = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(color) }
+        background = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_pressed), shape(palette.primary))
+            addState(intArrayOf(android.R.attr.state_focused), shape(palette.modifier).apply {
+                setStroke(dp(3), palette.modifierInk)
+            })
+            addState(intArrayOf(), shape(if (action) palette.modifier else palette.key))
+        }
+        setTextColor(ColorStateList(arrayOf(intArrayOf(android.R.attr.state_pressed), intArrayOf(android.R.attr.state_focused), intArrayOf()),
+            intArrayOf(palette.onPrimary, palette.modifierInk, if (action) palette.modifierInk else palette.ink)))
+        setPadding(dp(8), dp(8), dp(8), dp(8))
         isAllCaps = false
         isFocusable = true
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES

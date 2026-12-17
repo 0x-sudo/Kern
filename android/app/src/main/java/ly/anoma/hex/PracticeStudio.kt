@@ -67,10 +67,7 @@ internal fun PracticeStudio() {
     val active = rounds.isNotEmpty()
     BackHandler(enabled = active) { close() }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Label(stringResource(R.string.practice_title), size = 22, weight = FontWeight.SemiBold,
-            mod = Modifier.semantics { heading() })
         if (!active) {
-            Label(stringResource(R.string.practice_intro), muted = true, lines = Int.MAX_VALUE)
             Card {
                 Entry(stringResource(R.string.practice_taps), action = { start(listOf(practiceRounds[0])) })
                 Rule()
@@ -89,6 +86,7 @@ internal fun PracticeStudio() {
                     Entry(stringResource(R.string.practice_settings), action = { changeSetting = !typing.adaptiveTouch })
                 }
             }
+            Label(stringResource(R.string.practice_intro), muted = true, size = 14)
             PracticeResults(totals)
             if (totals.isNotEmpty()) Action(stringResource(R.string.practice_reset)) { reset = true }
         } else {
@@ -112,8 +110,7 @@ internal fun PracticeStudio() {
                 })
             } else {
                 val track = practiceTrackLabel(round.track)
-                Label(stringResource(R.string.practice_round, index + 1, rounds.size, track),
-                    weight = FontWeight.SemiBold, lines = Int.MAX_VALUE)
+                SectionTitle(stringResource(R.string.practice_round, index + 1, rounds.size, track))
                 Card {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Label(round.phrase, size = 24, weight = FontWeight.SemiBold, lines = Int.MAX_VALUE)
@@ -156,7 +153,7 @@ internal fun PracticeStudio() {
                             }
                             attempt(correct, start, end)
                         }, directTap = ::tap)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!round.track.swipe) Action(stringResource(R.string.practice_space)) { tap(' ') }
                             Action(stringResource(R.string.practice_skip)) {
                                 val now = SystemClock.uptimeMillis()
@@ -305,7 +302,7 @@ private fun PracticeResults(totals: Map<String, PracticeTotals>) {
 
     Card {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Label(stringResource(R.string.practice_totals), weight = FontWeight.SemiBold, mod = Modifier.semantics { heading() })
+            SectionTitle(stringResource(R.string.practice_totals))
             for ((title, prefix) in listOf(R.string.practice_compare to "", R.string.practice_drill_totals to "drill_")) {
                 val tracks = PracticeTrack.entries.filter { totals.containsKey(prefix + it.name) }
                 if (tracks.isEmpty()) continue

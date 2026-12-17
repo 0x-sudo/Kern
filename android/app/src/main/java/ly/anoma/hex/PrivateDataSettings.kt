@@ -5,12 +5,20 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.provider.Settings
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -23,13 +31,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.colorResource
-import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,15 +59,8 @@ internal val PrivateDataProfiles = TypingProfile.entries.map { it.name }
 internal fun PrivateDataSettings() {
     val context = LocalContext.current
     var profile by remember { mutableStateOf(Profiles.active) }
-    var choosing by remember { mutableStateOf(false) }
-    Card {
-        Entry("Private data", "Review or erase data kept on this device. Choose the Kern profile to inspect.", value = profile,
-            action = { choosing = !choosing })
-        if (choosing) for (name in PrivateDataProfiles) {
-            Rule()
-            Entry(name, value = if (name == profile) "✓" else "", action = { profile = name; choosing = false })
-        }
-    }
+    SectionTitle("Profile")
+    ConnectedChoices(PrivateDataProfiles, profile, profiles = true) { profile = it }
 
     key(profile) { ProfileData(context, profile) }
     DeviceData(context)
@@ -119,28 +119,26 @@ private fun ProfileData(context: Context, profile: String) {
     val count = entries.size + recents.size + pins.size + shelf.size + clips.size + rejected.size + swipe.names.size + swipe.blocked.size
     if (count > 0) {
         var confirm by remember { mutableStateOf(false) }
-        Card {
-            if (confirm) {
-                Entry("Erase all $profile data?", "This deletes the dictionary, swipe lists, emoji, clips and rejected corrections in this profile.",
-                    value = "", noteLines = 4)
-                Row {
-                    Action("Cancel") { confirm = false }
-                    Action("Erase $profile") {
-                        PersonalDictionary.clear(context, profile)
-                        RecentEmoji.clear(context, profile)
-                        RecentEmoji.clearPins(context, profile)
-                        Shelf.clear(profile)
-                        ClipboardHistory.clearProfile(context, profile)
-                        ExtraWords.save(context, swipe.copy(names = emptySet(), blocked = emptySet()), profile)
-                        eraseRejections(typing, profile)
-                        confirm = false
-                    }
-                }
-            } else Entry("Erase all $profile data", value = "", action = { confirm = true })
+        OutlinedButton(onClick = { confirm = true }) { Text("Erase all $profile data") }
+        if (confirm) EraseConfirmation(
+            title = "Erase all $profile data?",
+            label = "Erase $profile",
+            dismiss = { confirm = false },
+            detail = "Deletes this profile’s dictionary, swipe words, emoji, shelf, clipboard history and rejected corrections.",
+        ) {
+            PersonalDictionary.clear(context, profile)
+            RecentEmoji.clear(context, profile)
+            RecentEmoji.clearPins(context, profile)
+            Shelf.clear(profile)
+            ClipboardHistory.clearProfile(context, profile)
+            ExtraWords.save(context, swipe.copy(names = emptySet(), blocked = emptySet()), profile)
+            eraseRejections(typing, profile)
+            confirm = false
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun DictionaryEditor(context: Context, profile: String) {
     val scope = rememberCoroutineScope()
@@ -167,25 +165,26 @@ private fun DictionaryEditor(context: Context, profile: String) {
         }
     }
 
-    Card {
-        Entry("Add to $profile", "A word can stand alone. Add a shortcut for a phrase.", value = "")
+    SectionTitle("Add to $profile")
+    SettingsPanel {
         DataField(word, "Word or phrase") { word = it.take(1_001); status = "" }
-        Rule()
         DataField(shortcut, "Shortcut (optional)") { shortcut = it.take(65); status = "" }
-        Action("Save entry") {
+        Button(shapes = ButtonDefaults.shapesFor(40.dp), onClick = {
             if (PersonalDictionary.put(context, profile, word, shortcut)) {
                 word = ""; shortcut = ""; status = "Saved to $profile."
             } else status = "Enter a supported word or shortcut. The profile can store up to 5,000 entries."
+        }) { Text("Save entry") }
+        if (status.isNotEmpty()) {
+            Label(status, lines = Int.MAX_VALUE, mod = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
-        Rule()
-        Entry("Copy from Android dictionary", "Copies available words and shortcuts to $profile. Leaves Android's dictionary unchanged.",
-            value = "", action = if (importing) null else ({ copy(true) }), noteLines = 4)
+    }
+    Card {
+        Entry("Copy from Android dictionary", "Copies to $profile without changing Android’s dictionary.",
+            action = if (importing) null else ({ copy(true) }))
         if (remember(importedRevision) { ImportedWords.count(context) } > 0) {
             Rule()
-            Entry("Copy saved SwiftKey words", "Adds a copy to $profile.",
-                value = "", action = if (importing) null else ({ copy(false) }))
+            Entry("Copy saved SwiftKey words", action = if (importing) null else ({ copy(false) }))
         }
-        if (status.isNotEmpty()) Entry(status, value = "", titleLines = 4)
     }
 }
 
@@ -200,9 +199,10 @@ private fun DeviceData(context: Context) {
     val clipRevision by ClipboardHistory.revision.collectAsState()
     var emojiRevision by remember { mutableIntStateOf(0) }
 
-    Card { Entry("Device-wide stores", "These stores are not part of profile erasure. Android's system clipboard and dictionary are separate.", value = "", noteLines = 4) }
+    SectionTitle("Shared across profiles")
+    Label("Erasing a profile keeps these items and Android’s clipboard and dictionary.", muted = true, lines = Int.MAX_VALUE)
     val touchPresent = remember(touchRevision) { AdaptiveTouchStore.stored(context) }
-    DataCategory("Touch averages", "Kept until erased. Contains tap averages rather than words.",
+    DataCategory("Touch averages", "Average tap positions only. Kept until erased.",
         if (touchPresent) listOf(DataItem("Touch model")) else emptyList()) { AdaptiveTouchStore.clear(context) }
     val fastGain = remember(typingRevision) { typing.contains(TypingPreferences.FAST_TAPS_GAIN) }
     DataCategory("Fast taps calibration", "Kept until erased.", if (fastGain) listOf(DataItem("One timing calibration")) else emptyList()) {
@@ -258,7 +258,7 @@ private fun DeviceData(context: Context) {
     }
     Card {
         Entry("Android personal dictionary", "Kern can copy entries only when you ask. Use Android settings to inspect or erase the system dictionary.",
-            value = "↗", noteLines = 4, action = {
+            value = "↗", action = {
                 try { context.startActivity(Intent(Settings.ACTION_USER_DICTIONARY_SETTINGS)) }
                 catch (_: ActivityNotFoundException) { }
             })
@@ -289,31 +289,35 @@ private fun DataCategory(title: String, retention: String, items: List<DataItem>
     var confirming by remember { mutableStateOf(false) }
     var shown by remember { mutableIntStateOf(25) }
     Card {
-        Entry("$title ($count)", retention, value = if (expanded) "−" else "+", action = {
+        Entry("$title ($count)", if (expanded) retention else null, value = if (expanded) "−" else "+", action = {
             expanded = !expanded
             confirming = false
             shown = 25
-        }, noteLines = 4)
+        })
         if (expanded) {
             for (item in items.take(shown)) {
                 Rule()
-                Row(Modifier.fillMaxWidth().padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Label(item.title + (item.note?.let { "\n$it" } ?: ""), size = 14, lines = 6, mod = Modifier.weight(1f))
-                    item.delete?.let { Action("Erase", it) }
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Label(item.title + (item.note?.let { "\n$it" } ?: ""), size = 14,
+                        lines = 6, mod = Modifier.weight(1f))
+                    item.delete?.let { erase -> TextButton(onClick = erase) { Text("Erase") } }
                 }
             }
-            if (items.size > shown) Action("Show 25 more") { shown += 25 }
-            if (count > 0) {
-                Rule()
-                if (confirming) {
-                    Entry("Erase $title?", value = "")
-                    Row {
-                        Action("Cancel") { confirming = false }
-                        Action("Erase all") { clear(); confirming = false }
-                    }
-                } else Action("Erase all") { confirming = true }
+            if (items.size > shown || count > 0) {
+                FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (items.size > shown) TextButton(onClick = { shown += 25 }) { Text("Show 25 more") }
+                    if (count > 0) TextButton(onClick = { confirming = true }) { Text("Erase all") }
+                }
             }
         }
+    }
+    if (confirming && count > 0) EraseConfirmation(
+        title = "Erase $title?", label = "Erase all", dismiss = { confirming = false },
+    ) {
+        clear()
+        confirming = false
     }
 }
 
@@ -329,10 +333,25 @@ private fun dataRevision(prefs: SharedPreferences): Int {
 }
 
 @Composable
+private fun EraseConfirmation(
+    title: String,
+    label: String,
+    dismiss: () -> Unit,
+    detail: String? = null,
+    erase: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text(title) },
+        text = if (detail == null) null else ({ Text(detail) }),
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+        confirmButton = { TextButton(onClick = erase) { Text(label) } },
+    )
+}
+
+@Composable
 private fun DataField(value: String, hint: String, change: (String) -> Unit) {
-    val ink = colorResource(R.color.ink)
-    BasicTextField(value, change, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp),
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        textStyle = TextStyle(color = ink, fontFamily = appFontFamily, fontSize = 16.sp), cursorBrush = SolidColor(ink),
-        decorationBox = { field -> Box { if (value.isEmpty()) Label(hint, muted = true); field() } })
+    OutlinedTextField(value, change, modifier = Modifier.fillMaxWidth(),
+        label = { Text(hint) }, singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
 }

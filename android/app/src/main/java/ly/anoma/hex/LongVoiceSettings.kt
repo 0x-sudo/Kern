@@ -13,9 +13,11 @@ import ly.anoma.hex.speech.longDictation
 @Composable internal fun LongVoiceSettings() {
     val context = LocalContext.current
     var enabled by remember(context) { mutableStateOf(context.longDictation) }
-    Toggle(stringResource(R.string.long_dictation), stringResource(R.string.long_dictation_detail, LONG_SPEECH_SECONDS / 60),
-        enabled, noteLines = 5) {
-        context.longDictation = it
-        enabled = it
+    Card {
+        Toggle(stringResource(R.string.long_dictation), stringResource(R.string.long_dictation_detail, LONG_SPEECH_SECONDS / 60),
+            enabled) {
+            context.longDictation = it
+            enabled = it
+        }
     }
 }

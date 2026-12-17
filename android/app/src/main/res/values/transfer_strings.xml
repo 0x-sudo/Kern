@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="transfer_intro">Move selected Kern settings between Android devices. Files are password-protected. They never include audio, clipboard content, device identifiers, or executable files.</string>
+    <string name="transfer_intro">Encrypted settings only. Excludes audio, clipboard, device IDs and executable files.</string>
     <string name="transfer_open">Open a backup or pack</string>
     <string name="transfer_export">Save encrypted file</string>
     <string name="transfer_pack">Keyboard pack only</string>
     <string name="transfer_pack_note">Include built-in layout, key actions, size and theme settings.</string>
     <string name="transfer_export_custom">Include custom layouts and themes</string>
     <string name="transfer_restore_custom">Review custom layouts and themes</string>
-    <string name="transfer_custom_note">Custom layouts can contain text assigned to held keys and flicks. Designs keep their original profiles. Profiles without a design in the file stay as they are.</string>
+    <string name="transfer_custom_note">Includes text assigned to holds and flicks. Only included profiles change.</string>
     <string name="transfer_show_design">Details: %1$s</string>
     <string name="transfer_hide_design">Hide details: %1$s</string>
     <string name="transfer_design_current">Current design</string>
@@ -15,13 +15,13 @@
     <string name="transfer_custom_value">Custom design</string>
     <string name="transfer_export_personal">Include personal data</string>
     <string name="transfer_restore_personal">Show and allow personal changes</string>
-    <string name="transfer_personal_note">Custom vocabulary, dictation word replacements, pronunciation cards and signature. Personal app rules are excluded.</string>
+    <string name="transfer_personal_note">Includes vocabulary, replacements, pronunciations and signature. Excludes app rules.</string>
     <string name="transfer_password">File password</string>
     <string name="transfer_confirm_password">Confirm file password</string>
-    <string name="transfer_password_help">Use a unique passphrase of at least %1$d characters. Kern cannot recover it.</string>
+    <string name="transfer_password_help">Use %1$d+ characters. Lost passwords can’t be recovered.</string>
     <string name="transfer_mismatch">The passwords do not match.</string>
     <string name="transfer_unlock">Unlock and preview</string>
-    <string name="transfer_preview">Review changes before restoring. Switch off any change you want to skip. Changes to personal lists replace the whole list.</string>
+    <string name="transfer_preview">Deselect changes to skip them. Selected lists replace entire lists.</string>
     <string name="transfer_change">%1$s → %2$s</string>
     <string name="transfer_conflict">Replace existing: %1$s → %2$s</string>
     <string name="transfer_default">App default</string>
@@ -44,11 +44,11 @@
     <string name="transfer_too_large">This file exceeds the 8 MiB limit.</string>
     <string name="transfer_version">This file uses an unsupported version.</string>
     <string name="transfer_format">This is not a supported Hex Android settings file, or it contains invalid data.</string>
-    <string name="transfer_unlock_error">Could not unlock the file. The password may be wrong, or the file may be damaged.</string>
+    <string name="transfer_unlock_error">Wrong password or damaged file.</string>
     <string name="transfer_io_error">Could not read or write this file.</string>
     <string name="transfer_picker_error">The Android file picker is unavailable.</string>
     <string name="transfer_crypto_error">Could not start secure file transfer on this device.</string>
     <string name="transfer_stale">Settings changed after review. Reopen the backup to make a fresh preview.</string>
     <string name="transfer_rolled_back">Could not save the selected settings. Changes were rolled back.</string>
-    <string name="transfer_rollback_failed">Could not save or fully roll back. Review your current settings before trying again.</string>
+    <string name="transfer_rollback_failed">Restore incomplete. Check settings before retrying.</string>
 </resources>

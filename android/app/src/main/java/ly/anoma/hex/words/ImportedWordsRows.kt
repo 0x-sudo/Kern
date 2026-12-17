@@ -5,16 +5,20 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import java.text.NumberFormat
 import kotlin.concurrent.thread
-import ly.anoma.hex.Action
 import ly.anoma.hex.Entry
 import ly.anoma.hex.Label
 import ly.anoma.hex.R
@@ -66,28 +70,35 @@ internal fun ImportedWordsRows(typing: TypingPreferences, revision: Int) {
     if (on) {
         Rule()
         Entry(stringResource(R.string.imported_words_import),
-            if (kept > 0) res.getQuantityString(R.plurals.imported_words_kept, kept, number.format(kept))
-            else stringResource(R.string.imported_words_import_detail),
-            value = if (busy) "…" else "›", action = { if (!busy) open.launch(arrayOf("*/*")) })
+            when {
+                busy -> stringResource(R.string.transfer_working)
+                kept > 0 -> res.getQuantityString(R.plurals.imported_words_kept, kept, number.format(kept))
+                else -> stringResource(R.string.imported_words_import_detail)
+            },
+            action = if (busy) null else ({ open.launch(arrayOf("*/*")) }))
         // An import's result can run to three sentences: shown in full under the row, not cut to the note's two lines.
         status?.let {
             Label(it, size = 13, muted = true, lines = Int.MAX_VALUE,
-                mod = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp))
+                mod = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
     if (kept > 0) {
         Rule()
-        if (removing) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Label(stringResource(R.string.imported_words_remove_confirm), size = 14, lines = 2, mod = Modifier.weight(1f))
-                Action(stringResource(R.string.learn_fixes_cancel)) { removing = false }
-                Action(stringResource(R.string.imported_words_remove_action)) {
-                    ImportedWords.clear(context); removing = false; status = null
-                }
-            }
-        } else {
-            Entry(stringResource(R.string.imported_words_remove), value = "", action = { removing = true })
-        }
+        Entry(stringResource(R.string.imported_words_remove), value = "", action = { removing = true })
+        if (removing) AlertDialog(
+            onDismissRequest = { removing = false },
+            title = { Text(stringResource(R.string.imported_words_remove_confirm)) },
+            dismissButton = {
+                TextButton(onClick = { removing = false }) { Text(stringResource(R.string.learn_fixes_cancel)) }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    ImportedWords.clear(context)
+                    removing = false
+                    status = null
+                }) { Text(stringResource(R.string.imported_words_remove_action)) }
+            },
+        )
     }
 }

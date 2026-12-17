@@ -1,1 +1,13 @@
-<resources><string name="studio" translatable="false">Keyboard studio</string><string name="language_studio_pl" translatable="false">Polski · spelling suggestions only</string></resources>
+<resources>
+    <string name="studio" translatable="false">Tools</string>
+    <string name="language_studio_pl" translatable="false">Polski · spelling suggestions only</string>
+    <string name="lab_layout">Layouts</string>
+    <string name="lab_touch">Touch &amp; holds</string>
+    <string name="lab_learning">Typing &amp; learning</string>
+    <string name="lab_marks">Punctuation</string>
+    <string name="lab_tools">Emoji &amp; tools</string>
+    <string name="lab_clipboard">Clipboard &amp; autofill</string>
+    <string name="lab_voice">Voice &amp; sounds</string>
+    <string name="lab_voicebar">Voice input</string>
+    <string name="lab_display">Height &amp; colors</string>
+</resources>

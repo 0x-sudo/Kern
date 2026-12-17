@@ -2,20 +2,26 @@ package ly.anoma.hex
 
 import android.content.SharedPreferences
 import android.content.res.Configuration
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -43,51 +49,103 @@ internal fun ReachSettings() {
         prefs.store.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.store.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Text("Choose a layout for portrait and landscape.")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        FilterChip(!landscape, { landscape = false }, label = { Text("Portrait") })
-        FilterChip(landscape, { landscape = true }, label = { Text("Landscape") })
+    ConnectedChoices(listOf("Portrait", "Landscape"), if (landscape) "Landscape" else "Portrait") {
+        landscape = it == "Landscape"
     }
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (layout in ReachMode.entries) {
-            FilterChip(mode == layout, { mode = layout; prefs.mode = layout }, label = { Text(layout.label) })
+    val config = LocalConfiguration.current
+    val columns = if (config.screenWidthDp / config.fontScale >= 300) 2 else 1
+    Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LayoutTile(ReachMode.Full, mode == ReachMode.Full, gap, Modifier.fillMaxWidth()) { prefs.mode = ReachMode.Full }
+        for (pair in ReachMode.entries.drop(1).chunked(columns)) {
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (layout in pair) LayoutTile(layout, mode == layout, gap, Modifier.weight(1f).fillMaxHeight()) {
+                    prefs.mode = layout
+                }
+            }
         }
     }
-    if (mode == ReachMode.Split) {
-        Text("Center gap: ${gap.roundToInt()} dp")
-        Slider(gap, { gap = it }, valueRange = 18f..100f, onValueChangeFinished = { prefs.splitGap = gap },
-            modifier = Modifier.semantics { contentDescription = "Center gap" })
-    }
     when (mode) {
-        ReachMode.Left, ReachMode.Right -> Text("Use the buttons above the keys to switch hands or return to full width.")
-        ReachMode.Floating -> Text("Drag the control above the keys to move the keyboard. Tap it to reset its position.")
-        ReachMode.Full -> Text("Choose Left hand or Right hand to bring the keys closer to your thumb.")
-        ReachMode.Split -> Unit
+        ReachMode.Split -> SettingsPanel {
+            Row(Modifier.fillMaxWidth()) {
+                Text("Center gap", Modifier.weight(1f))
+                Text("${gap.roundToInt()} dp", style = MaterialTheme.typography.labelLarge)
+            }
+            Slider(gap, { gap = it }, valueRange = 18f..100f, onValueChangeFinished = { prefs.splitGap = gap },
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Center gap" })
+        }
+        ReachMode.Left, ReachMode.Right -> Label("Switch hands above the keys.", size = 14, muted = true)
+        ReachMode.Floating -> Label("Drag the handle to move. Tap to reset.", size = 14, muted = true)
+        ReachMode.Full -> Unit
     }
     ThumbPractice(prefs, mode, if (landscape) "landscape" else "portrait")
-    ReachToggle("Filter small involuntary movements", motor) { motor = it; prefs.motorFilter = it }
-    ReachToggle("Two-dimensional space trackpad", trackpad) { trackpad = it; prefs.trackpad = it }
-    if (trackpad) {
-        Text("Touch Space and slide to move the cursor. Once it starts moving, add another finger to select text.")
-        Text("Trackpad sensitivity: ${(sensitivity * 100).roundToInt()}%")
-        Slider(sensitivity, { sensitivity = it }, valueRange = .5f..2f,
-            onValueChangeFinished = { prefs.sensitivity = sensitivity },
-            modifier = Modifier.semantics { contentDescription = "Trackpad sensitivity" })
+    SectionTitle("Gestures")
+    Card {
+        Toggle("Ignore small movements", null, motor) { motor = it; prefs.motorFilter = it }
+        Rule()
+        Toggle("Space trackpad", if (trackpad) "Slide on space. Add a finger to select." else null,
+            trackpad) { trackpad = it; prefs.trackpad = it }
+        Column(Modifier.animateContentSize()) {
+            if (trackpad) {
+                Column(Modifier.padding(horizontal = 16.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sensitivity", Modifier.weight(1f))
+                        Text("${(sensitivity * 100).roundToInt()}%", style = MaterialTheme.typography.labelLarge)
+                    }
+                    Slider(sensitivity, { sensitivity = it }, valueRange = .5f..2f,
+                        onValueChangeFinished = { prefs.sensitivity = sensitivity },
+                        modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Trackpad sensitivity" })
+                }
+            }
+        }
+        Rule()
+        Toggle("Custom key flicks", if (flicks) "Flick for actions. Drag for words." else null,
+            flicks) { flicks = it; prefs.flicks = it }
     }
-    ReachToggle("Custom key flicks", flicks) { flicks = it; prefs.flicks = it }
-    if (flicks) Text("Quick, straight flicks use a key’s assigned action. Longer drags swipe words.")
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ReachToggle(label: String, value: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value, role = Role.Switch, onValueChange = change),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, Modifier.weight(1f))
-        Switch(value, onCheckedChange = null)
+private fun LayoutTile(layout: ReachMode, selected: Boolean, gap: Float, modifier: Modifier, choose: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    ToggleButton(checked = selected, onCheckedChange = { choose() }, modifier = modifier,
+        colors = ToggleButtonDefaults.toggleButtonColors(containerColor = colors.surfaceContainerHigh,
+            checkedContainerColor = colors.primaryContainer, checkedContentColor = colors.onPrimaryContainer),
+        shapes = ToggleButtonDefaults.shapes(shape = RoundedCornerShape(26.dp),
+            pressedShape = RoundedCornerShape(12.dp), checkedShape = RoundedCornerShape(18.dp)),
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val key = if (selected) colors.primary else colors.onSurfaceVariant
+            val space = if (selected) colors.onPrimaryContainer else colors.tertiary
+            Canvas(Modifier.widthIn(max = 128.dp).fillMaxWidth().height(42.dp)) {
+                val width = size.width
+                val board = ReachPreferences.bounds(layout, width.roundToInt(), (width * gap / 400).roundToInt(),
+                    ReachCalibration(), .5f)
+                val cell = (width - board.left - board.right - board.splitGap) / 10
+                val unit = size.height / 4
+                val gutter = minOf(2.dp.toPx(), cell * .25f)
+                val corner = CornerRadius(gutter)
+                fun cap(row: Int, col: Int, span: Int = 1) {
+                    val x = board.left + col * cell + if (col >= 5) board.splitGap else 0
+                    drawRoundRect(if (span > 1) space else key, Offset(x, row * unit),
+                        Size(cell * span - gutter, unit - gutter), corner)
+                }
+                for (row in 0..2) for (col in 0..9) cap(row, col)
+                cap(3, 0); cap(3, 1); cap(3, 8); cap(3, 9)
+                if (layout == ReachMode.Split) { cap(3, 2, 3); cap(3, 5, 3) } else cap(3, 2, 6)
+                if (layout == ReachMode.Floating) {
+                    drawRoundRect(space, Offset(width * .32f, -6.dp.toPx()), Size(width * .36f, 3.dp.toPx()), corner)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (selected) Icon(painterResource(LocalIcons.current.check), null, Modifier.size(18.dp))
+                Text(layout.label, fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun ThumbPractice(prefs: ReachPreferences, mode: ReachMode, orientation: String) {
     var step by remember(prefs, mode) { mutableIntStateOf(-1) }
@@ -96,14 +154,29 @@ private fun ThumbPractice(prefs: ReachPreferences, mode: ReachMode, orientation:
     var confirmReset by remember(prefs, mode) { mutableStateOf(false) }
     val taps = remember(prefs, mode) { FloatArray(ReachCalibration.targets.size) }
     val layout = if (mode.otherHand != null) mode.label.lowercase() else "split and floating"
-    Text("Thumb practice", style = MaterialTheme.typography.titleSmall)
-    Text("Try five taps to find a comfortable fit for $layout in $orientation. Apply the result only if you want to keep it.")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (step >= 0 || suggestion != null) {
-            TextButton(onClick = { step = -1; suggestion = null }) { Text("Cancel practice") }
-        } else {
-            OutlinedButton(onClick = { status = ""; step = 0 }) { Text("Start practice") }
-            TextButton(onClick = { confirmReset = true }) { Text("Reset calibration") }
+    val colors = MaterialTheme.colorScheme
+    Surface(color = colors.tertiaryContainer, shape = RoundedCornerShape(28.dp)) {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Surface(shape = MaterialShapes.Clover8Leaf.toShape(), color = colors.tertiary) {
+                    Icon(painterResource(LocalIcons.current.reach), null, Modifier.padding(12.dp).size(24.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text("Thumb calibration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("5 taps · $layout", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (step >= 0 || suggestion != null) {
+                    TextButton(onClick = { step = -1; suggestion = null }) { Text("Cancel") }
+                } else {
+                    Button(onClick = { status = ""; step = 0 }, shapes = ButtonDefaults.shapesFor(48.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.tertiary, contentColor = colors.onTertiary),
+                        modifier = Modifier.heightIn(min = 48.dp).weight(1f)) { Text("Start") }
+                    TextButton(onClick = { confirmReset = true },
+                        colors = ButtonDefaults.textButtonColors(contentColor = colors.onTertiaryContainer)) { Text("Reset") }
+                }
+            }
         }
     }
     if (confirmReset) AlertDialog(
@@ -133,16 +206,16 @@ private fun ThumbPractice(prefs: ReachPreferences, mode: ReachMode, orientation:
                 step = -1
             } else step++
         }
-        val targetColor = MaterialTheme.colorScheme.primary
-        val frame = MaterialTheme.colorScheme.surfaceVariant
+        val targetColor = MaterialTheme.colorScheme.onPrimaryContainer
+        val frame = MaterialTheme.colorScheme.primaryContainer
         Text(when (mode) {
-            ReachMode.Left -> "Hold the phone in your left hand."
-            ReachMode.Right -> "Hold the phone in your right hand."
-            else -> "Hold the phone as you normally type with both thumbs."
-        })
-        Text("Tap toward the dot without stretching. It’s fine to land short.")
-        Text("Target ${index + 1} of ${taps.size}", Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-        Canvas(Modifier.fillMaxWidth().height(148.dp)
+            ReachMode.Left -> "Left thumb. Tap toward the dot without stretching."
+            ReachMode.Right -> "Right thumb. Tap toward the dot without stretching."
+            else -> "Use both thumbs. Tap toward the dot without stretching."
+        }, style = MaterialTheme.typography.bodyMedium)
+        Text("Target ${index + 1} of ${taps.size}", Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            style = MaterialTheme.typography.labelLarge)
+        Canvas(Modifier.fillMaxWidth().height(148.dp).clip(MaterialTheme.shapes.large)
             .pointerInput(prefs, mode, index) {
                 detectTapGestures { point -> if (size.width > 0) record(point.x / size.width) }
             }) {

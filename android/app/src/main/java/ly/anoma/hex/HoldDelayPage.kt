@@ -17,7 +17,7 @@ internal fun HoldDelayPage(typing: TypingPreferences, revision: Int, chosen: Hol
             if (i != 0) Rule()
             val millis = it.keys(custom)
             Entry(stringResource(it.label), stringResource(R.string.hold_delay_millis, millis),
-                value = if (it == chosen) "✓" else "",
+                selected = it == chosen,
                 action = { typing.holdDelay = it; if (it != HoldDelay.Custom) done() })
         }
         if (chosen == HoldDelay.Custom) {

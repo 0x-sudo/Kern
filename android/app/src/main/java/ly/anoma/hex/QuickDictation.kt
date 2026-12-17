@@ -21,22 +21,18 @@ import androidx.activity.addCallback
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import ly.anoma.hex.keyboard.hexClip
 import ly.anoma.hex.keyboard.speechNote
@@ -139,8 +135,10 @@ class QuickDictationActivity : ComponentActivity(), OfflineScreen {
             update = { next, reason -> phase = next; note = speechNote(reason); window.keepAwake(next) },
             meter = {}, insert = { text, _, _, _ -> copy(text) })
         setContent {
-            QuickSheet(phase, note, copied, micNeedsSettings, dismiss = { close(sound = true) }, primary = ::primary,
-                settings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) })
+            ExpressiveSettingsTheme {
+                QuickSheet(phase, note, copied, micNeedsSettings, dismiss = { close(sound = true) }, primary = ::primary,
+                    settings = { startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))) })
+            }
         }
         // Back discards like Cancel, with Labs › Dictation sounds' cancel sound.
         onBackPressedDispatcher.addCallback(this) { close(sound = true) }
@@ -224,33 +222,17 @@ private fun QuickSheet(phase: SpeechPhase, note: String?, copied: Boolean, micNe
     Box(Modifier.fillMaxSize().clickable(none, null, onClick = dismiss).safeDrawingPadding().padding(12.dp),
         contentAlignment = Alignment.BottomCenter) {
         Card(Modifier.widthIn(max = 520.dp).clickable(remember { MutableInteractionSource() }, null) {}) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val line = when {
                     note != null -> note
                     copied -> stringResource(R.string.quick_copied)
                     phase == SpeechPhase.Opening || phase == SpeechPhase.Listening -> stringResource(R.string.quick_hint)
                     else -> null
                 }
-                if (line != null) Label(line, muted = note == null, size = 15, lines = 3, mod = Modifier.padding(horizontal = 4.dp))
+                if (line != null) Label(line, muted = note == null, size = 15, lines = Int.MAX_VALUE, mod = Modifier.padding(horizontal = 4.dp))
                 if (copied && note != null) Label(stringResource(R.string.quick_copied), muted = true, size = 14,
                     lines = 2, mod = Modifier.padding(horizontal = 4.dp))
-                // Home's Dictate bar: the main action, and ✕ beside it.
-                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.ink))
-                    .height(52.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f).fillMaxHeight().clickable(phase != SpeechPhase.Transcribing, role = Role.Button,
-                        onClick = primary), contentAlignment = Alignment.Center) {
-                        Label(stringResource(when (phase) {
-                            SpeechPhase.Idle -> R.string.home_dictate
-                            SpeechPhase.Transcribing -> R.string.home_transcribing
-                            else -> R.string.home_finish
-                        }), inverted = true, weight = FontWeight.SemiBold)
-                    }
-                    Box(Modifier.fillMaxHeight().widthIn(min = 68.dp).clickable(role = Role.Button, onClick = dismiss)
-                        .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                        Label(stringResource(if (phase == SpeechPhase.Idle) R.string.quick_close else R.string.home_cancel),
-                            inverted = true, size = 14)
-                    }
-                }
+                HomeDictationBar(phase, primary, dismiss, quick = true)
                 if (micNeedsSettings) Action(stringResource(R.string.setup_settings), settings)
             }
         }

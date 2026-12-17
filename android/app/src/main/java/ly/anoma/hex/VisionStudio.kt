@@ -12,12 +12,14 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +50,7 @@ import kotlinx.coroutines.ensureActive
 import ly.anoma.hex.keyboard.ClipboardRules
 import ly.anoma.hex.keyboard.hexClip
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun VisionStudio() {
     val context = LocalContext.current
@@ -96,37 +99,39 @@ internal fun VisionStudio() {
         strokes.clear()
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(stringResource(R.string.vision_privacy), style = MaterialTheme.typography.bodyMedium)
-        val text = review
-        when {
-            text != null -> {
-                Text(stringResource(R.string.vision_review), style = MaterialTheme.typography.titleMedium)
-                Text(text)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = {
-                        val clipboard = context.getSystemService(ClipboardManager::class.java)
-                        if (clipboard != null) {
-                            val clip = hexClip(context.getString(R.string.vision_clipboard), text)
-                            clip.description.extras = clip.description.extras?.apply {
-                                putBoolean(ClipboardRules.SENSITIVE, true)
-                            }
-                            clipboard.setPrimaryClip(clip)
-                            status = R.string.vision_copied
+    Text(stringResource(R.string.vision_privacy), style = MaterialTheme.typography.bodyMedium)
+    val text = review
+    when {
+        text != null -> SettingsPanel {
+            StudioPanelTitle(stringResource(R.string.vision_review))
+            Text(text)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(shapes = ButtonDefaults.shapesFor(40.dp), onClick = {
+                    val clipboard = context.getSystemService(ClipboardManager::class.java)
+                    if (clipboard != null) {
+                        val clip = hexClip(context.getString(R.string.vision_clipboard), text)
+                        clip.description.extras = clip.description.extras?.apply {
+                            putBoolean(ClipboardRules.SENSITIVE, true)
                         }
-                    }) { Text(stringResource(R.string.vision_copy)) }
-                    TextButton(onClick = ::discard) { Text(stringResource(R.string.vision_discard)) }
-                }
-            }
-            input != null -> {
-                Text(
-                    stringResource(R.string.vision_recognizing),
-                    Modifier.semantics { liveRegion = LiveRegionMode.Polite }
-                )
+                        clipboard.setPrimaryClip(clip)
+                        status = R.string.vision_copied
+                    }
+                }) { Text(stringResource(R.string.vision_copy)) }
                 TextButton(onClick = ::discard) { Text(stringResource(R.string.vision_discard)) }
             }
-            else -> {
-                Button(onClick = {
+        }
+        input != null -> SettingsPanel {
+            Text(
+                stringResource(R.string.vision_recognizing),
+                Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            TextButton(onClick = ::discard) { Text(stringResource(R.string.vision_discard)) }
+        }
+        else -> {
+            SettingsPanel {
+                StudioPanelTitle("Image")
+                FilledTonalButton(shapes = ButtonDefaults.shapesFor(40.dp), onClick = {
                     status = null
                     try {
                         picker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -138,11 +143,13 @@ internal fun VisionStudio() {
                         status = R.string.vision_error_picker
                     }
                 }) { Text(stringResource(R.string.vision_choose_image)) }
-                Text(stringResource(R.string.vision_ink_label), style = MaterialTheme.typography.titleMedium)
+            }
+            SettingsPanel {
+                StudioPanelTitle(stringResource(R.string.vision_ink_label))
                 Text(stringResource(R.string.vision_ink_hint), style = MaterialTheme.typography.bodyMedium)
                 VisionPad(strokes, strokeWidth) { status = null }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = strokes.isNotEmpty(), onClick = {
+                    Button(shapes = ButtonDefaults.shapesFor(40.dp), enabled = strokes.isNotEmpty(), onClick = {
                         status = null
                         input = VisionInput.Ink(strokes.map { it.toList() }, strokeWidth)
                     }) { Text(stringResource(R.string.vision_read_ink)) }
@@ -156,7 +163,9 @@ internal fun VisionStudio() {
                 }
             }
         }
-        status?.let {
+    }
+    status?.let {
+        SettingsPanel {
             Text(stringResource(it), Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     }
@@ -169,16 +178,17 @@ private fun VisionPad(
     onDraw: () -> Unit,
 ) {
     val description = stringResource(R.string.vision_ink_label)
-    val color = MaterialTheme.colorScheme.onSurface.toArgb()
+    val colors = MaterialTheme.colorScheme
+    val color = colors.onSurface.toArgb()
     val pen = remember(strokeWidth, color) { visionPen(strokeWidth, color) }
-    val shape = RoundedCornerShape(12.dp)
+    val shape = MaterialTheme.shapes.large
     Canvas(
         Modifier
             .fillMaxWidth()
             .height(160.dp)
             .clip(shape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .border(1.dp, MaterialTheme.colorScheme.outline, shape)
+            .background(colors.surfaceContainerLowest)
+            .border(1.dp, colors.outlineVariant, shape)
             .semantics { contentDescription = description }
             .pointerInput(strokes) {
                 awaitEachGesture {

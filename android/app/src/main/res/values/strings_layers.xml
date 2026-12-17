@@ -33,13 +33,13 @@
     <string name="layer_lock">Lock</string>
     <string name="layer_lock_current">Lock current layer</string>
     <string name="layer_unlock">Unlock current layer</string>
-    <string name="layer_instructions">Tap a layer to use one key. Hold it to use it until you release. Double tap it or use Lock to keep it open. Swipe to see more keys.</string>
+    <string name="layer_instructions">Tap once, hold for more keys or double-tap to lock. Swipe for more.</string>
     <string name="layer_preview">Key preview</string>
     <string name="layer_preset_web">Web</string>
     <string name="layer_preset_code">Code</string>
     <string name="layer_preset_shell">Shell</string>
     <string name="layer_preset_active">Active preset: %1$s</string>
     <string name="layer_preset_keys">Custom keys</string>
-    <string name="layer_preset_limit">Enter one literal key per line. Use 1 to %1$d keys, up to %2$d characters per key.</string>
+    <string name="layer_preset_limit">One key per line. 1–%1$d keys, up to %2$d characters each.</string>
     <string name="layer_preset_save">Save and use preset</string>
 </resources>

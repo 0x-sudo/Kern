@@ -100,7 +100,7 @@ private fun download(app: Context, selected: List<Pack>) {
             count++
         }
         val status = if (batch.cancelled && count < selected.size) "Canceled" else "Finished"
-        ModelWork(note = "$status · $count of ${selected.size} installed. Network access can be turned off now.")
+        ModelWork(note = "$status · $count of ${selected.size} installed. You can turn Network off.")
     }
 }
 
@@ -164,26 +164,6 @@ private fun download(app: Context, selected: List<Pack>) {
     ) { Text(pack.title, fontWeight = FontWeight.SemiBold) }
 }
 
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable private fun PackFilters(filter: Int, change: (Int) -> Unit) {
-    val labels = listOf("All", "Available", "Installed")
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-        labels.forEachIndexed { i, name ->
-            ToggleButton(checked = filter == i, onCheckedChange = { change(i) },
-                shapes = when (i) {
-                    0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
-                    labels.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
-                    else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
-                }, contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)) {
-                if (filter == i) {
-                    Icon(painterResource(LocalIcons.current.check), null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                }
-                Text(name)
-            }
-        }
-    }
-}
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable internal fun OfflineModels(back: () -> Unit) {
     val context = LocalContext.current
@@ -252,12 +232,13 @@ private fun download(app: Context, selected: List<Pack>) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Text(if (installed.isEmpty()) "Ready offline" else "${mb(stored.values.sum())} on device",
                             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                        Text(if (installed.isEmpty()) "English typing and Polish suggestions included." else
-                            "Tap an installed pack to turn it on or off.", style = MaterialTheme.typography.bodyMedium)
+                        Text(if (installed.isEmpty()) "English typing · Polish suggestions" else
+                            "Tap a pack to toggle it.", style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-            PackFilters(filter) { filter = it }
+            val filters = listOf("All", "Available", "Installed")
+            ConnectedChoices(filters, filters[filter]) { filter = filters.indexOf(it) }
             if (filter == 2 && installed.isEmpty()) Label("No optional packs installed.", lines = Int.MAX_VALUE)
             for ((group, items) in packs.groupBy {
                 when { it.dictionary != null -> "Typing dictionaries"; it.voice != null -> "Dictation"; else -> "Writing tools" }
@@ -281,7 +262,7 @@ private fun download(app: Context, selected: List<Pack>) {
             }
             if (installed.any { it.voice != null } && filter != 1) SpeechSettings(revision)
             Card {
-                Entry("App permissions", "On GrapheneOS, turn Network off here after downloading.", "↗", { settings() })
+                Entry("App permissions", "GrapheneOS: turn Network off here.", "↗", { settings() })
             }
         }
         val message = work.problem?.let { stringResource(it.message) } ?: work.note
@@ -297,7 +278,7 @@ private fun download(app: Context, selected: List<Pack>) {
                             verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(message, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                                 style = MaterialTheme.typography.bodyMedium)
-                            if (!work.busy) Row {
+                            if (!work.busy) FlowRow {
                                 TextButton(onClick = { settings() }) { Text("App settings") }
                                 TextButton(onClick = { modelWork.value = ModelWork() }) { Text("Dismiss") }
                             }
@@ -356,8 +337,8 @@ private fun download(app: Context, selected: List<Pack>) {
                         Text(mb(pack.bytes))
                     }
                 }
-                Text("GitHub sees your IP address and file names. Mobile data may apply. Kern verifies each file before enabling it.")
-                Text("Android grants internet access to the whole app. Only this batch is approved. On GrapheneOS, turn Network off manually afterward.",
+                Text("GitHub sees your IP and file names. Data charges may apply. Kern verifies each file.")
+                Text("Approval covers this batch. Internet access stays on for all of Kern. On GrapheneOS, turn Network off afterward.",
                     style = MaterialTheme.typography.bodyMedium)
                 Button(onClick = {
                     review = false
@@ -375,7 +356,7 @@ private fun download(app: Context, selected: List<Pack>) {
     }
     deleting?.let { pack ->
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Remove ${pack.title}?") },
-            text = { Text("Frees ${mb(stored.getValue(pack))}. You can install it again later.") },
+            text = { Text("Frees ${mb(stored.getValue(pack))}. Reinstall anytime.") },
             confirmButton = { TextButton(onClick = {
                 deleting = null
                 runModelWork { ModelWork(problem = pack.change(app, false, remove = true)) }
@@ -395,11 +376,11 @@ private fun download(app: Context, selected: List<Pack>) {
         auto && choice.state.decided && !speech.fastEnglishOffByHand && english != State.Ready
     }
     LaunchedEffect(app) { choice.opened() }
-    Label("Dictation options", weight = FontWeight.SemiBold)
+    SectionTitle("Dictation")
     Card {
         Toggle(stringResource(R.string.offline_models_auto),
             stringResource(if (waitingForParakeet) R.string.offline_models_import_english else R.string.offline_models_auto_detail),
-            on = auto, enabled = !work.busy, noteLines = 3) {
+            on = auto, enabled = !work.busy) {
             speech.pickModel = it
             speech.fastEnglishOffByHand = ModelChoice.offByHandWhenLabTurned(it, speech.fastEnglishOffByHand)
             if (it) choice.opened() else choice.clear()

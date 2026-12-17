@@ -4,10 +4,17 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,15 +24,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
 import java.io.IOException
-import ly.anoma.hex.keyboard.formatStudioColor
 import java.security.GeneralSecurityException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import ly.anoma.hex.keyboard.formatStudioColor
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun TransferStudio() {
     val context = LocalContext.current
@@ -127,76 +139,78 @@ internal fun TransferStudio() {
     }
 
     Label(stringResource(R.string.transfer_intro), muted = true, size = 14, lines = Int.MAX_VALUE)
-    status?.let { Label(stringResource(it), lines = Int.MAX_VALUE, mod = Modifier.fillMaxWidth()) }
+    status?.let {
+        Label(stringResource(it), lines = Int.MAX_VALUE,
+            mod = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    }
 
     val planned = preview
     val document = source
     when {
-        busy || pendingExport != null -> Label(stringResource(R.string.transfer_working), muted = true)
+        busy || pendingExport != null -> Label(stringResource(R.string.transfer_working), muted = true,
+            mod = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         planned != null -> {
             val hasPersonal = planned.any { it.field.personal }
             val hasCustom = planned.any { it.field.design != null }
             val visible = planned.filter { (restorePersonal || !it.field.personal) && (restoreCustom || it.field.design == null) }
             val selected = visible.filter { it.field.id !in excluded }
             Label(stringResource(R.string.transfer_preview), lines = Int.MAX_VALUE)
-            Card {
+            if (hasPersonal || hasCustom) Card {
                 if (hasPersonal) {
                     Toggle(stringResource(R.string.transfer_restore_personal),
-                        stringResource(R.string.transfer_personal_note), restorePersonal, noteLines = 3) { restorePersonal = it }
-                    Rule()
+                        stringResource(R.string.transfer_personal_note), restorePersonal) { restorePersonal = it }
                 }
                 if (hasCustom) {
+                    if (hasPersonal) Rule()
                     Toggle(stringResource(R.string.transfer_restore_custom), stringResource(R.string.transfer_custom_note),
-                        restoreCustom, noteLines = 4) {
+                        restoreCustom) {
                         restoreCustom = it
                         expanded = emptySet()
                     }
-                    Rule()
                 }
-                if (visible.isEmpty()) {
-                    Entry(stringResource(R.string.transfer_no_changes), titleLines = 2)
-                    Rule()
-                }
-                visible.forEach { change ->
+            }
+            if (visible.isEmpty()) Label(stringResource(R.string.transfer_no_changes), muted = true, lines = Int.MAX_VALUE)
+            else Card {
+                visible.forEachIndexed { index, change ->
+                    if (index > 0) Rule()
                     val field = change.field
                     val details = stringResource(
                         if (change.before != null) R.string.transfer_conflict else R.string.transfer_change,
                         transferValue(field, change.before), transferValue(field, change.after),
                     )
-                    Toggle(field.label, details, field.id !in excluded, noteLines = 4) { checked ->
+                    Toggle(field.label, details, field.id !in excluded) { checked ->
                         excluded = if (checked) excluded - field.id else excluded + field.id
                     }
-                    Rule()
                     if (field.design != null) {
+                        Rule()
                         val shown = field.id in expanded
                         Entry(stringResource(if (shown) R.string.transfer_hide_design else R.string.transfer_show_design, field.label),
-                            titleLines = 2, action = {
+                            action = {
                                 expanded = if (shown) expanded - field.id else expanded + field.id
                             })
-                        Rule()
                         if (shown) {
+                            Rule()
                             Entry(stringResource(R.string.transfer_design_current),
-                                transferDesignDescription(field.design, change.before), noteLines = Int.MAX_VALUE)
+                                transferDesignDescription(field.design, change.before))
                             Rule()
                             Entry(stringResource(R.string.transfer_design_in_file),
-                                transferDesignDescription(field.design, change.after), noteLines = Int.MAX_VALUE)
-                            Rule()
+                                transferDesignDescription(field.design, change.after))
                         }
                     }
                 }
-                if (selected.isNotEmpty()) {
-                    Entry(stringResource(R.string.transfer_apply, selected.size), titleLines = 2,
-                        action = { apply(selected, undoing = false) })
-                    Rule()
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(shapes = ButtonDefaults.shapesFor(40.dp), enabled = selected.isNotEmpty(), onClick = { apply(selected, undoing = false) }) {
+                    Text(stringResource(R.string.transfer_apply, selected.size))
                 }
-                Entry(stringResource(R.string.transfer_cancel), action = { preview = null })
+                TextButton(onClick = { preview = null }) { Text(stringResource(R.string.transfer_cancel)) }
             }
         }
         document != null -> {
-            TransferPassword(password, R.string.transfer_password) { password = it }
-            Card {
-                Entry(stringResource(R.string.transfer_unlock), titleLines = 2,
-                    action = if (password.length >= TransferCodec.MIN_PASSWORD) fun() {
+            SettingsPanel {
+                TransferPassword(password, R.string.transfer_password) { password = it }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(shapes = ButtonDefaults.shapesFor(40.dp), enabled = password.length >= TransferCodec.MIN_PASSWORD, onClick = {
                         val secret = password.toCharArray()
                         clearPassword()
                         runTransfer {
@@ -217,76 +231,78 @@ internal fun TransferStudio() {
                             excluded = emptySet()
                             preview = changes
                         }
-                    } else null)
-                Rule()
-                Entry(stringResource(R.string.transfer_cancel), action = { source = null; status = null; clearPassword() })
+                    }) { Text(stringResource(R.string.transfer_unlock)) }
+                    TextButton(onClick = { source = null; status = null; clearPassword() }) {
+                        Text(stringResource(R.string.transfer_cancel))
+                    }
+                }
             }
         }
         else -> {
-            Card {
-                Entry(stringResource(R.string.transfer_open), action = {
-                    clearPassword()
-                    status = null
-                    try {
-                        open.launch(arrayOf("*/*"))
-                    } catch (_: ActivityNotFoundException) {
-                        status = R.string.transfer_picker_error
-                    }
-                })
-                if (undo.isNotEmpty()) {
-                    Rule()
-                    Entry(stringResource(R.string.transfer_undo), stringResource(R.string.transfer_undo_note),
-                        action = { apply(undo, undoing = true) }, titleLines = 2, noteLines = 3)
+            OutlinedButton(onClick = {
+                clearPassword()
+                status = null
+                try {
+                    open.launch(arrayOf("*/*"))
+                } catch (_: ActivityNotFoundException) {
+                    status = R.string.transfer_picker_error
                 }
+            }) { Text(stringResource(R.string.transfer_open)) }
+            if (undo.isNotEmpty()) Card {
+                Entry(stringResource(R.string.transfer_undo), stringResource(R.string.transfer_undo_note),
+                    action = { apply(undo, undoing = true) })
             }
             Card {
                 Toggle(stringResource(R.string.transfer_pack), stringResource(R.string.transfer_pack_note),
-                    pack, noteLines = 3) { pack = it; exportPersonal = false; exportCustom = false }
+                    pack) { pack = it; exportPersonal = false; exportCustom = false }
                 if (pack) {
                     Rule()
                     Toggle(stringResource(R.string.transfer_export_custom), stringResource(R.string.transfer_custom_note),
-                        exportCustom, noteLines = 4) { exportCustom = it }
+                        exportCustom) { exportCustom = it }
                 } else {
                     Rule()
                     Toggle(stringResource(R.string.transfer_export_personal),
-                        stringResource(R.string.transfer_personal_note), exportPersonal, noteLines = 3) { exportPersonal = it }
+                        stringResource(R.string.transfer_personal_note), exportPersonal) { exportPersonal = it }
                 }
             }
-            Label(stringResource(R.string.transfer_password_help, TransferCodec.MIN_PASSWORD),
-                muted = true, size = 14, lines = Int.MAX_VALUE)
-            TransferPassword(password, R.string.transfer_password) { password = it }
-            TransferPassword(confirmation, R.string.transfer_confirm_password) { confirmation = it }
-            Card {
+            SettingsPanel {
                 val matches = password == confirmation
                 val canExport = matches && password.length >= TransferCodec.MIN_PASSWORD && password.isNotBlank()
-                Entry(stringResource(R.string.transfer_export),
-                    if (confirmation.isNotEmpty() && !matches) stringResource(R.string.transfer_mismatch) else null,
-                    action = if (canExport) fun() {
-                        val secret = password.toCharArray()
-                        clearPassword()
-                        val kind = if (pack) TransferKind.Pack else TransferKind.Backup
-                        val includePersonal = !pack && exportPersonal
-                        val includeCustom = pack && exportCustom
-                        runTransfer {
-                            pendingExport = try {
-                                withContext(Dispatchers.IO) {
-                                    TransferCodec.seal(repository.capture(kind, includePersonal, includeCustom), secret)
-                                }
-                            } finally {
-                                secret.fill('\u0000')
+                TransferPassword(password, R.string.transfer_password,
+                    hint = stringResource(R.string.transfer_password_help, TransferCodec.MIN_PASSWORD)) { password = it }
+                val mismatch = confirmation.isNotEmpty() && !matches
+                TransferPassword(confirmation, R.string.transfer_confirm_password,
+                    hint = if (mismatch) stringResource(R.string.transfer_mismatch) else null,
+                    error = mismatch) { confirmation = it }
+                Button(shapes = ButtonDefaults.shapesFor(40.dp), enabled = canExport, onClick = {
+                    val secret = password.toCharArray()
+                    clearPassword()
+                    val kind = if (pack) TransferKind.Pack else TransferKind.Backup
+                    val includePersonal = !pack && exportPersonal
+                    val includeCustom = pack && exportCustom
+                    runTransfer {
+                        pendingExport = try {
+                            withContext(Dispatchers.IO) {
+                                TransferCodec.seal(repository.capture(kind, includePersonal, includeCustom), secret)
                             }
-                            save.launch(if (kind == TransferKind.Pack) "hex-keyboard.hexpack" else "hex-settings.hexbackup")
+                        } finally {
+                            secret.fill('\u0000')
                         }
-                    } else null)
+                        save.launch(if (kind == TransferKind.Pack) "hex-keyboard.hexpack" else "hex-settings.hexbackup")
+                    }
+                }) { Text(stringResource(R.string.transfer_export)) }
             }
         }
     }
 }
 
 @Composable
-private fun TransferPassword(value: String, label: Int, change: (String) -> Unit) {
+private fun TransferPassword(
+    value: String, label: Int, hint: String? = null, error: Boolean = false, change: (String) -> Unit,
+) {
     OutlinedTextField(value, { if (it.length <= TransferCodec.MAX_PASSWORD) change(it) },
         modifier = Modifier.fillMaxWidth(), label = { Text(stringResource(label)) }, singleLine = true,
+        isError = error, supportingText = if (hint == null) null else ({ Text(hint) }),
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false))
 }
