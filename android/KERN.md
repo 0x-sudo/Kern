@@ -27,7 +27,7 @@ Review conflicts, especially keyboard hit areas, permissions, learning and clipb
 
 ## Publish a signed APK
 
-[The APK workflow](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) tests and builds on pushes to `main`, pull requests to `main` and manual runs. `Kern-unsigned` is a temporary build artifact. Install the signed `Kern.apk` from [Releases](https://github.com/0x-sudo/Kern/releases).
+[The APK workflow](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) tests pushes and pull requests to `main` that change the app, build files, shared sounds, test fixtures or the workflow itself. README and screenshot edits alone skip the build. Manual runs and release tags still work. `Kern-unsigned` is a temporary build artifact. Install the signed `Kern.apk` from [Releases](https://github.com/0x-sudo/Kern/releases).
 
 ### One-time setup
 

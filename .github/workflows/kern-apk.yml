@@ -4,8 +4,18 @@ on:
   push:
     branches: [main]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
+    paths: &apk-inputs
+      - 'android/app/**'
+      - 'android/gradle/**'
+      - 'android/gradle*'
+      - 'android/*.gradle.kts'
+      - 'android/scripts/verify-kern.sh'
+      - 'resources/audio/sounds/**'
+      - 'tests/fixtures/hex-words/**'
+      - '.github/workflows/kern-apk.yml'
   pull_request:
     branches: [main]
+    paths: *apk-inputs
   workflow_dispatch:
 
 permissions:
