@@ -12,7 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.ToggleButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.TextButton
@@ -213,6 +214,7 @@ internal fun ThemeStudio(panel: AppearancePanel?, revision: Int, open: (Appearan
     }
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun <T> StudioChoices(title: String, selected: T, options: List<T>, label: (T) -> String,
                               swatch: (T) -> Int? = { null }, pick: (T) -> Unit) {
@@ -221,10 +223,14 @@ private fun <T> StudioChoices(title: String, selected: T, options: List<T>, labe
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             for (option in options) {
                 val color = swatch(option)
-                FilterChip(selected = option == selected, onClick = { pick(option) }, label = { Text(label(option), fontFamily = (option as? StudioFont)?.family()) },
-                    leadingIcon = if (color == null) null else {
-                        { Box(Modifier.size(16.dp).background(Color(color), CircleShape)) }
-                    })
+                ToggleButton(checked = option == selected, onCheckedChange = { pick(option) },
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)) {
+                    if (color != null) {
+                        Box(Modifier.size(16.dp).background(Color(color), CircleShape))
+                        Spacer(Modifier.width(8.dp))
+                    }
+                    Text(label(option), fontFamily = (option as? StudioFont)?.family())
+                }
             }
         }
     }

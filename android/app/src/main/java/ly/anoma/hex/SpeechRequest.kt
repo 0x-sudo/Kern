@@ -120,6 +120,10 @@ class SpeechRequestActivity : Activity(), OfflineScreen {
 
     private fun begin() {
         if (answered) return
+        if (!ly.anoma.hex.speech.ModelStore.hasVoice(this)) {
+            bar.status(SpeechPhase.Idle, ly.anoma.hex.speech.NO_VOICE_NOTE)
+            return
+        }
         val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         when {
             granted -> {

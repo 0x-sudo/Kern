@@ -40,7 +40,12 @@ internal class LocalSpeech(private val app: Context) : Recognizer {
     override fun prepare(options: SpeechOptions) = SpeechModel.prepare(app, engineFor(options))
     override fun decode(pcm: ShortArray, count: Int, options: SpeechOptions, job: Long): Heard {
         val decoded = SpeechModel.decode(app, pcm, count, options, job)
-        return Heard(decoded.text, if (decoded.lowMemory && lowMemoryNoteDue()) LOW_MEMORY_NOTE else null,
+        val note = when {
+            decoded.text == null && !ModelStore.hasVoice(app) -> NO_VOICE_NOTE
+            decoded.text != null && decoded.lowMemory && lowMemoryNoteDue() -> LOW_MEMORY_NOTE
+            else -> null
+        }
+        return Heard(decoded.text, note,
             decoded.choice?.takeIf { it.probabilities != null }?.language)
     }
     override fun abort(job: Long) = SpeechModel.abort(job)
@@ -57,7 +62,7 @@ internal class LocalSpeech(private val app: Context) : Recognizer {
 }
 
 /** The one speech model in Hex's process, shared by the keyboard and Home. It loads when a dictation
- * starts (the imported model, else the bundled one, or Labs › Faster English dictation's for English),
+ * starts (Whisper Small, then Tiny, or Labs › Faster English dictation's model for English),
  * stays loaded between dictations and is freed after [KEEP_MS] without one, or when Android asks for
  * memory. Nothing runs while it waits. Loading one model frees the other. */
 internal object SpeechModel {
@@ -195,16 +200,19 @@ internal object SpeechModel {
     }
 
     private fun decodeStandard(app: Context, pcm: ShortArray, count: Int, language: String, translate: Boolean, prompt: String?, job: Long): String? {
+        fun run(small: Boolean): ByteArray? {
+            if (handle == 0L || abandoned == job) return null
+            ensurePool()
+            decodeStarts()
+            // whisper.cpp's timings belong to this decode only once one ran.
+            whisperRan = true
+            return Whisper.decode(handle, small, pcm, count, threads, language, translate, prompt, job)
+        }
         val small = load(app)
-        ensurePool()
-        decodeStarts()
-        // whisper.cpp's timings belong to this decode only once one ran; with no model they are an earlier one's.
-        if (handle != 0L) whisperRan = true
-        var bytes = if (handle != 0L) Whisper.decode(handle, small, pcm, count, threads, language, translate, prompt, job) else null
-        // Fall back for this dictation without deleting an imported pack.
+        var bytes = run(small)
+        // Fall back to Tiny for this dictation without deleting Small.
         if (bytes == null && small && abandoned != job) {
-            unload()
-            if (open(app, null)) { whisperRan = true; bytes = Whisper.decode(handle, false, pcm, count, threads, language, translate, prompt, job) }
+            bytes = run(load(app, skipSmall = true))
         }
         return bytes?.decodeToString()?.trim()
     }
@@ -229,7 +237,7 @@ internal object SpeechModel {
             val timings = Whisper.timings()
             keep()
             return if (bytes == null || timings == null) null
-                else Measured(small, wall, processor, timings, bytes.decodeToString().trim())
+                else Measured(loaded != "", wall, processor, timings, bytes.decodeToString().trim())
         } finally {
             // This run's pool goes, whatever the decode did: its workers exit (they were pinned on a fast-cores run), and the
             // thread that measured had its own affinity put back by decode. Dictation's next start makes its pool again.
@@ -250,7 +258,9 @@ internal object SpeechModel {
         return (result as? EnglishResult.Text)?.let { Measured(true, wall, processor, LongArray(0), it.text) }
     }
     /** Test one model at a time, without switching the chosen pack or recording a dictation. */
-    @Synchronized fun checkPack(app: Context, file: File?, faster: Boolean, pcm: ShortArray): PackCheck? {
+    @Synchronized fun checkPack(app: Context, file: File?, faster: Boolean, pcm: ShortArray,
+                                small: Boolean = file?.name == ModelStore.small.fileName): PackCheck? {
+        if (file == null && !ModelStore.hasBundledVoice) return null
         release()
         if (shortOfMemory(app)) return null
         return try {
@@ -259,11 +269,11 @@ internal object SpeechModel {
                 english = Parakeet.load(file.absolutePath, threads)
                 if (english == 0L) return null
                 englishUsed = true
-            } else if (!open(app, file?.absolutePath)) return null
+            } else if (!open(app, file?.absolutePath, small)) return null
 
             val start = System.nanoTime()
             val bytes = if (faster) Parakeet.decode(english, pcm, pcm.size, null, -1L)
-                else Whisper.decode(handle, file != null, pcm, pcm.size, threads, "en", false, null, -1L)
+                else Whisper.decode(handle, small, pcm, pcm.size, threads, "en", false, null, -1L)
             val wallMs = (System.nanoTime() - start) / 1_000_000
             val pssKiB = Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss
             val words = bytes?.decodeToString()?.substringBefore('\n') ?: return null
@@ -289,19 +299,26 @@ internal object SpeechModel {
 
     @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish() }
 
-    /** Returns whether the imported model is the one loaded. */
-    private fun load(app: Context): Boolean {
-        val installed = ModelStore.small.installed(app)?.absolutePath
-        if (handle != 0L && loaded == (installed ?: "")) return installed != null
+    /** Returns whether Small is loaded, to select its encoder window. */
+    private fun load(app: Context, skipSmall: Boolean = false): Boolean {
+        for (pack in ModelStore.whisperPacks) {
+            val small = pack == ModelStore.small
+            if (small && skipSmall) continue
+            val installed = pack.installed(app) ?: continue
+            if (handle != 0L && loaded == installed.absolutePath) return small
+            val path = pack.verified(app)?.absolutePath ?: continue
+            unload(); freeEnglish()
+            if (open(app, path, small)) return small
+        }
+        if (handle != 0L && loaded == "") return false
         unload(); freeEnglish()
-        val path = ModelStore.small.verified(app)?.absolutePath
-        if (path != null && open(app, path)) return true
-        open(app, null)
+        open(app, null, small = false)
         return false
     }
 
-    private fun open(app: Context, path: String?): Boolean {
-        handle = Whisper.load(app.assets, path)
+    private fun open(app: Context, path: String?, small: Boolean): Boolean {
+        if (path == null && !ModelStore.hasBundledVoice) return false
+        handle = Whisper.load(app.assets, path, small)
         opened++
         loaded = if (handle != 0L) path ?: "" else null
         // One pool, reused by every decode: ggml otherwise starts and joins one for every graph, each encoder pass and
@@ -379,7 +396,7 @@ internal fun packPhraseMatches(text: String): Boolean {
 
 internal object Whisper {
     init { System.loadLibrary("hexspeech") }
-    external fun load(assets: AssetManager, file: String?): Long
+    external fun load(assets: AssetManager, file: String?, small: Boolean): Long
     external fun free(handle: Long)
     external fun decode(handle: Long, small: Boolean, pcm: ShortArray, count: Int, threads: Int,
                         language: String, translate: Boolean, prompt: String?, job: Long): ByteArray?

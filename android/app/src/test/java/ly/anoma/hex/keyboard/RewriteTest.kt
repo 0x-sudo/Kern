@@ -19,15 +19,15 @@ class RewriteTest {
 
     @Test fun verifiedPackRequiresExactSizeAndSha256() {
         val accepted = ByteArrayOutputStream()
-        assertTrue(copyVerifiedRewritePack("abc".byteInputStream(), accepted, 3, digest))
+        assertTrue(copyVerifiedPack("abc".byteInputStream(), accepted, 3, digest))
         assertEquals("abc", accepted.toString("UTF-8"))
 
         for (wrong in listOf("ab", "abcd", "abd", "")) {
             val staged = ByteArrayOutputStream()
-            assertFalse(copyVerifiedRewritePack(wrong.byteInputStream(), staged, 3, digest))
+            assertFalse(copyVerifiedPack(wrong.byteInputStream(), staged, 3, digest))
             assertTrue(staged.size() <= 3)
         }
-        assertFalse(copyVerifiedRewritePack("abc".byteInputStream(), ByteArrayOutputStream(), 3, expected))
+        assertFalse(copyVerifiedPack("abc".byteInputStream(), ByteArrayOutputStream(), 3, expected))
     }
 
     @Test fun reviewFindsChangesToFactsIncludingDuplicateAmounts() {

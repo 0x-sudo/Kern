@@ -2,7 +2,7 @@ include(ExternalProject)
 
 # llama.cpp has its own ggml targets. Build them out of tree, then hide all archive symbols.
 find_program(HEXREWRITE_PATCH patch REQUIRED)
-set(HEXREWRITE_FLAGS "-fvisibility=hidden -ffunction-sections -fdata-sections")
+set(HEXREWRITE_FLAGS "${HEX_LTO} -fvisibility=hidden -ffunction-sections -fdata-sections")
 ExternalProject_Add(hexrewrite_llama
     URL https://codeload.github.com/ggml-org/llama.cpp/tar.gz/2776db6c810cc08b44b68326204a6c6a228ad4ff
     URL_HASH SHA256=e22832e560a8a4f49a974cd373fd1c8ed62b64c486fbf9647ec966503f42c119

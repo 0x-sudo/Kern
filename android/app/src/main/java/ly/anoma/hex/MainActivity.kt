@@ -100,7 +100,7 @@ class MainActivity : ComponentActivity() {
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         val startPage = if (savedInstanceState == null && !fromHistory) intent.getStringExtra(EXTRA_PAGE) else null
         intent.removeExtra(EXTRA_PAGE)
-        if (startPage == "studio" || startPage == PAGE_KEYBOARD) page = 3
+        if (startPage == PACKS || startPage == "studio" || startPage == PAGE_KEYBOARD) page = 3
         // Debug builds only: am start --es cpu_capacity 300,300,1024,1024 (right after a force-stop, before any dictation)
         // rates the cores as given, so an emulator, which the kernel doesn't rate, keeps dictation's threads pinned.
         if (BuildConfig.DEBUG) intent.getStringExtra("cpu_capacity")?.let { given ->
@@ -109,6 +109,7 @@ class MainActivity : ComponentActivity() {
         for (name in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS))
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
         refresh()
+        ModelStore.tiny.refresh(this)
         ModelStore.small.refresh(this)
         ModelStore.english.refresh(this)
         setContent {
@@ -129,7 +130,9 @@ class MainActivity : ComponentActivity() {
 
     private fun dictate() {
         when (phase) {
-            SpeechPhase.Idle -> if (setup.mic) {
+            SpeechPhase.Idle -> if (!ModelStore.hasVoice(this)) {
+                notice = ly.anoma.hex.speech.NO_VOICE_NOTE
+            } else if (setup.mic) {
                 transcript = ""; capture.start(speech.options(null))
             } else askForMic()
             SpeechPhase.Opening, SpeechPhase.Listening -> capture.finish()
@@ -221,7 +224,7 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                                 else -> R.string.setup_keyboard_off
                             }), LocalIcons.current.keyboard, ready = setup.chosen)
                             Rule()
-                            SetupRow("Private by design", "No internet permission or account", LocalIcons.current.lock, ready = true)
+                            SetupRow("Private by design", "Offline typing · optional pack downloads", LocalIcons.current.lock, ready = true)
                             Rule()
                             SetupRow(stringResource(R.string.setup_language), languageNote(language), LocalIcons.current.mic)
                         }
@@ -334,6 +337,7 @@ class VoicePermissionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
+        if (!ModelStore.hasVoice(this)) { finish(); return }
         val settings = getSharedPreferences("setup", MODE_PRIVATE)
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             finish()

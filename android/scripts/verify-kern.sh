@@ -7,7 +7,8 @@ sdk=${ANDROID_HOME:?Set ANDROID_HOME to your Android SDK}
 export PATH="$sdk/cmdline-tools/latest/bin:$sdk/build-tools/36.0.0:$PATH"
 
 permissions=$(apkanalyzer manifest permissions "$apk" | sort)
-expected='android.permission.MODIFY_AUDIO_SETTINGS
+expected='android.permission.INTERNET
+android.permission.MODIFY_AUDIO_SETTINGS
 android.permission.RECORD_AUDIO
 android.permission.VIBRATE'
 if [[ $permissions != "$expected" ]]; then
@@ -26,7 +27,12 @@ if grep -Fq 'android:debuggable="true"' <<<"$manifest"; then
 fi
 
 zipalign -c -P 16 4 "$apk"
-hash=$(unzip -p "$apk" assets/whisper-tiny.bin | shasum -a 256)
-[[ ${hash%% *} == 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7 ]] ||
-    { echo 'Unexpected bundled speech model' >&2; exit 1; }
-echo 'Kern: permissions, manifest, alignment and offline speech model verified.'
+files=$(unzip -Z1 "$apk")
+if grep -Eq '^assets/(whisper-tiny\.bin|speed-test\.wav|typing/(de|es|fr|it|nb|pt)\.)|\.(gguf|zip)$' <<<"$files"; then
+    echo 'Unexpected optional pack or diagnostics clip' >&2; exit 1
+fi
+for asset in en.hextm en.valid en.capitals en.spellings SHA256SUMS never-suggest.tsv; do
+    grep -Fxq "assets/typing/$asset" <<<"$files" || { echo "Missing $asset" >&2; exit 1; }
+done
+[[ $(wc -c < "$apk") -lt 27000000 ]] || { echo 'Kern exceeds 27 MB' >&2; exit 1; }
+echo 'Kern: permissions, manifest, alignment, base assets and size verified.'

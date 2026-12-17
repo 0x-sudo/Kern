@@ -8,7 +8,7 @@
     <string name="rewrite_imported">Verified model installed.</string>
     <string name="rewrite_import_failed">Could not import the model. Check the file and available storage.</string>
     <string name="rewrite_remove_failed">Could not remove the model.</string>
-    <string name="rewrite_pack_about">Qwen2.5 0.5B Instruct · Apache 2.0 · 491 MB. Download the file separately, then import it. Requires a phone with about 6 GB of RAM and enough free memory.</string>
+    <string name="rewrite_pack_about">Qwen2.5 0.5B Instruct · Apache 2.0 · 491 MB. Get the pack in Languages &amp; models or import a local file. Requires a phone with about 6 GB of RAM and enough free memory.</string>
     <string name="rewrite_pack_hash">SHA-256: %1$s</string>
     <string name="rewrite_source">Text to try</string>
     <string name="rewrite_length">%1$d of %2$d</string>

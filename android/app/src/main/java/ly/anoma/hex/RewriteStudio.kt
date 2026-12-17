@@ -94,7 +94,8 @@ internal fun RewriteStudio() {
             TextButton(onClick = { modelInfo = true }) { Text(stringResource(R.string.rewrite_pack_info)) }
         }
         if (packBusy) Text(stringResource(R.string.rewrite_pack_working))
-        if (installed) {
+        if (installed && !LocalRewrite.enabled(context)) Text("Enable Qwen in Languages & models.")
+        if (installed && LocalRewrite.enabled(context)) {
             OutlinedTextField(
                 value = source,
                 onValueChange = { source = it; draft = null; status = null },

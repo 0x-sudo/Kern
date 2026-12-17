@@ -42,7 +42,7 @@ jobs:
       - name: Test and build without signing keys
         working-directory: android
         run: ./gradlew --no-daemon --max-workers=2 :app:testOfflineUnitTest :app:assembleOffline
-      - name: Check permissions, model, alignment and version
+      - name: Check permissions, base assets, size, alignment and version
         id: verify
         working-directory: android
         run: |

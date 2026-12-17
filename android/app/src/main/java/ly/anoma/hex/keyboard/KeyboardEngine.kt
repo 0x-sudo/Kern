@@ -82,7 +82,7 @@ internal class KeyboardEngine(
     /** The typing model's language, or null when the keys are only English's stand-in for a dictation language
      * with no layout: they keep English's keys and accents, but must not suggest or correct English words. */
     private val typingLanguage: () -> String?,
-    private val loadDecoder: (String) -> SpatialDecoder,
+    private val loadDecoder: (String) -> SpatialDecoder?,
     /** Reads Android's personal dictionary for a model; runs on [background]. */
     private val readPersonal: ((TypingModel) -> PersonalWords)? = null,
     private val background: Executor = Executor { it.run() },
@@ -114,8 +114,14 @@ internal class KeyboardEngine(
     private var pendingChip: Runnable? = null
     private val steady = SteadyStrip()
     var surface: KeyboardSurface? = null
-    private val models = HashMap<Pair<TypingProfile, String>, SpatialDecoder>()
-    private val personalLoads = HashMap<SpatialDecoder, Any>()
+    private class ModelLoad(val language: String) {
+        var decoder: SpatialDecoder? = null
+    }
+    @Volatile private var modelLoad: ModelLoad? = null
+    private var wordLanguage: String? = null
+    private var decoderProfile: TypingProfile? = null
+    private class PersonalLoad(val decoder: SpatialDecoder, val owner: TypingProfile, val ticket: Any)
+    @Volatile private var personalLoad: PersonalLoad? = null
     private var profile = TypingProfile.Chat
     private var strength = CorrectionStrength.Correct
     private var extraLanguage: String? = null
@@ -299,6 +305,7 @@ internal class KeyboardEngine(
         composing = false; composingStart = -1
         editor = attribute
         configureProfile(field, profile)
+        wordLanguage = null
         resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false
         pad = Pad.of(attribute.inputType)
         symbols = pad != null
@@ -311,7 +318,7 @@ internal class KeyboardEngine(
     private fun configureProfile(field: FieldTyping, profile: TypingProfile) {
         this.profile = profile
         secure = field.secure || !field.learns || profile == TypingProfile.Private
-        if (secure) personalLoads.clear()
+        if (secure) personalLoad = null
         strength = if (secure) CorrectionStrength.Literal else feedback.correctionStrength(profile)
         val literal = strength == CorrectionStrength.Literal
         wordField = field.words && !literal
@@ -442,23 +449,48 @@ internal class KeyboardEngine(
 
     /** Refresh the visible dictionary; other languages reload on next use. */
     fun personalWordsChanged(owner: TypingProfile? = null) {
-        for ((key, decoder) in models) {
-            if (owner != null && key.first != owner) continue
-            personalLoads.remove(decoder)
-            decoder.personal = null
-            if (!secure && word?.decoder === decoder) loadPersonal(decoder, key.first)
+        val decoder = modelLoad?.decoder ?: return
+        val profile = decoderProfile ?: return
+        if (owner != null && profile != owner) return
+        personalLoad = null
+        decoder.personal = null
+        if (!secure && word?.decoder === decoder) loadPersonal(decoder, profile)
+    }
+
+    /** Drop pack-derived models and suggestions, including any result still being loaded. */
+    fun dictionaryPackChanged(language: String?, reload: Boolean) {
+        val load = modelLoad ?: return
+        if (language != null && load.language != language) return
+        modelLoad = null
+        personalLoad = null
+        decoderProfile = null
+        if (wordLanguage != load.language) return
+        swiping = false; forgetSwipe(); retries.forget()
+        adaptive?.forget(); clearSpaces(); resetTyping()
+        word = null
+        wordLanguage = null
+        showStrip(emptyList())
+        if (reload) configureTyping()
+    }
+
+    fun secondaryWordsChanged() {
+        if (!secure && !swiping && swiped == null && takenBack == null) {
+            word?.takeIf { it.token.isNotEmpty() }?.let(::showSuggestions)
         }
     }
 
     private fun loadPersonal(decoder: SpatialDecoder, owner: TypingProfile) {
         if (readProfilePersonal == null && readPersonal == null) return
         val ticket = Any()
-        personalLoads[decoder] = ticket
+        personalLoad = PersonalLoad(decoder, owner, ticket)
         background.execute {
-            val personal = readProfilePersonal?.invoke(decoder.model, owner) ?: readPersonal?.invoke(decoder.model)
+            val load = personalLoad?.takeIf { it.ticket === ticket } ?: return@execute
+            val decoder = load.decoder
+            val personal = readProfilePersonal?.invoke(decoder.model, load.owner) ?: readPersonal?.invoke(decoder.model)
+            if (personalLoad !== load) return@execute
             val apply = Runnable {
-                if (personalLoads[decoder] !== ticket) return@Runnable
-                personalLoads.remove(decoder)
+                if (personalLoad !== load) return@Runnable
+                personalLoad = null
                 decoder.personal = personal
                 word?.takeIf { !secure && it.decoder === decoder }?.let { showSuggestions(it) }
             }
@@ -614,34 +646,63 @@ internal class KeyboardEngine(
         // with keys of its own but no model yet (Русский) reads no words: its letters type as tapped.
         val layout = layoutLanguage()
         val language = typing ?: layout.layoutCode
-        val standIn = typing == null
         extraLanguage = if (wordField) completionLanguage() else null
         literalLayout = typing == null && (!layout.hasModel || KeyDesign.current?.supportsTyping == false)
+        wordLanguage = language.takeIf { wordField && !literalLayout }
+        val decoder = modelLoad?.takeIf { it.language == wordLanguage }?.decoder
+        val standIn = typing == null || decoder?.model?.personalOnly == true
         val active = word
-        if (wordField && !literalLayout && keepWord && active != null && active.standIn == standIn && active.decoder.model.language == language &&
+        if (keepWord && active != null && active.decoder === decoder && active.standIn == standIn && decoderProfile == profile &&
             active.spatial == feedback.spatial && active.token.isNotEmpty() && wordBeforeCursorMatches(active)) {
             active.addsCapitals = feedback.autoCapitalize
             showPlane(); showSuggestions(active); return
         }
         resetTyping()
-        word = if (wordField && !literalLayout) {
-            try {
-                val decoder = models.getOrPut(profile to language) { loadDecoder(language) }
-                if (decoder.personal == null && decoder !in personalLoads) loadPersonal(decoder, profile)
-                TypingWord(decoder, feedback.spatial)
-                    .also {
-                        it.standIn = standIn
-                        it.suggestSwearWords = feedback.suggestSwearWords
-                        it.letterSpaces = feedback.letterSpaces
-                        it.shiftedWords = feedback.shiftedWords
-                        it.addsCapitals = feedback.autoCapitalize
-                        it.adaptive = adaptive
-                        it.fastTaps = fast
-                    }
-            } catch (_: java.io.IOException) { null } // The editor can still type if its assets cannot be read.
-        } else null
+        word = null
+        if (decoder != null) setWord(decoder, standIn)
         showPlane()
         showSuggestions(word)
+        wordLanguage?.let(::requestDecoder)
+    }
+
+    private fun setWord(decoder: SpatialDecoder, standIn: Boolean) {
+        if (decoderProfile != profile) {
+            personalLoad = null
+            decoder.personal = null
+            decoderProfile = profile
+        }
+        if (decoder.personal == null && personalLoad == null) loadPersonal(decoder, profile)
+        word = TypingWord(decoder, feedback.spatial).also {
+            it.standIn = standIn
+            it.suggestSwearWords = feedback.suggestSwearWords
+            it.letterSpaces = feedback.letterSpaces
+            it.shiftedWords = feedback.shiftedWords
+            it.addsCapitals = feedback.autoCapitalize
+            it.adaptive = adaptive
+            it.fastTaps = fast
+        }
+    }
+
+    private fun requestDecoder(language: String) {
+        if (modelLoad?.language == language) return
+        val load = ModelLoad(language)
+        modelLoad = load
+        personalLoad = null
+        decoderProfile = null
+        background.execute {
+            if (modelLoad !== load) return@execute
+            val decoder = try { loadDecoder(language) } catch (_: java.io.IOException) { null }
+            if (modelLoad !== load) return@execute
+            val apply = Runnable {
+                if (modelLoad !== load) return@Runnable
+                load.decoder = decoder
+                if (decoder != null && wordLanguage == language) {
+                    setWord(decoder, typingLanguage() == null || decoder.model.personalOnly)
+                    showSuggestions(word)
+                }
+            }
+            main?.post(apply) ?: apply.run()
+        }
     }
 
     // The strip while a word is typed: completions at once, then, after a pause, the model's whole
@@ -816,7 +877,7 @@ internal class KeyboardEngine(
         val start = if (expectedCaret >= 0) expectedCaret else minOf(selStart, selEnd)
         recordExpectedCaret(if (start >= 0) start + text.length else -1)
         if (commitToTarget(text)) {
-            if (explicit) { w.explicit(text); teacher?.untapped() }
+            if (explicit || w.standIn) { w.explicit(text); teacher?.untapped() }
             else { w.letter(text, x, y, grid, speed); teacher?.typed(text.single(), x, y, grid, aimed) }
             showSuggestions(w)
         } else resetTyping()
@@ -1354,7 +1415,7 @@ internal class KeyboardEngine(
         tracker.finish(); main?.removeCallbacks(checkDictation)
         adaptive?.forget(); adaptive?.save()
         shift.reset()
-        edited(); resetTyping(); clearSpaces(); word = null; showStrip(emptyList())
+        edited(); resetTyping(); clearSpaces(); word = null; wordLanguage = null; showStrip(emptyList())
     }
 
     /** Dictated text with only the separators missing at the cursor; mid-sentence its first word loses
@@ -1377,7 +1438,8 @@ internal class KeyboardEngine(
             // the speech side's short list: a word it has in lowercase and the books rarely capitalise
             // loses Whisper's capital; a name, or a word with a spelling of its own ("ChatGPT"), keeps it (iOS asks
             // UITextChecker the same).
-            val model = models[profile to (if (language == "no") "nb" else language)]?.model
+            val code = if (language == "no") "nb" else language
+            val model = modelLoad?.takeIf { it.language == code }?.decoder?.model?.takeUnless { it.personalOnly }
             if (model == null) SpokenText.continuing(text, before, language)
             else SpokenText.continuing(text, before, language) {
                 model.index(it) >= 0 && (model.capitals?.percent(it) ?: -1) < 50 && model.spellings?.of(it) == null

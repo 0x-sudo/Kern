@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.*
@@ -72,10 +73,39 @@ internal fun SettingsHeading(text: String, mod: Modifier = Modifier) {
         fontWeight = FontWeight.Bold)
 }
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+@Composable
+internal fun SettingsLink(title: String, hint: String, icon: Int, index: Int, count: Int, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    SegmentedListItem(
+        onClick = open,
+        shapes = ListItemDefaults.segmentedShapes(index, count),
+        colors = ListItemDefaults.segmentedColors(containerColor = colors.surfaceContainer),
+        leadingContent = {
+            val accent = index % 3
+            Surface(shape = when (accent) {
+                0 -> MaterialShapes.Cookie12Sided.toShape()
+                1 -> RoundedCornerShape(14.dp)
+                else -> CircleShape
+            }, color = when (accent) {
+                0 -> colors.primaryContainer
+                1 -> colors.tertiaryContainer
+                else -> colors.secondaryContainer
+            }) { Icon(painterResource(icon), null, Modifier.padding(10.dp).size(24.dp)) }
+        },
+        supportingContent = { Text(hint) },
+        trailingContent = {
+            Icon(painterResource(LocalIcons.current.back), null, Modifier.size(18.dp).graphicsLayer {
+                scaleX = if (rtl) 1f else -1f
+            })
+        },
+    ) { Text(title, fontWeight = FontWeight.SemiBold) }
+}
 @Composable
 internal fun SettingsMark() {
     val colors = MaterialTheme.colorScheme
-    Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
+    Surface(color = colors.primary, contentColor = colors.onPrimary, shape = MaterialShapes.Cookie12Sided.toShape()) {
         Icon(painterResource(R.drawable.kern_mark), null, Modifier.padding(12.dp).size(24.dp))
     }
 }
@@ -83,9 +113,9 @@ internal fun SettingsMark() {
 @Composable
 internal fun SettingsBackButton(back: () -> Unit) {
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    IconButton(onClick = back) {
+    FilledTonalIconButton(onClick = back) {
         Icon(painterResource(LocalIcons.current.back), stringResource(R.string.back),
-            Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }, tint = MaterialTheme.colorScheme.onBackground)
+            Modifier.size(24.dp).graphicsLayer { scaleX = if (rtl) -1f else 1f }, tint = MaterialTheme.colorScheme.onSecondaryContainer)
     }
 }
 
@@ -98,7 +128,7 @@ internal fun Action(text: String, onClick: () -> Unit) {
 @Composable
 internal fun Card(mod: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val colors = LocalSettingsColors.current
-    Column(mod.fillMaxWidth().clip(RoundedCornerShape(if (colors == null) 14.dp else 20.dp))
+    Column(mod.fillMaxWidth().clip(RoundedCornerShape(if (colors == null) 14.dp else 26.dp))
         .background(colors?.surfaceContainer ?: colorResource(R.color.sheet)), content = content)
 }
 
@@ -154,7 +184,9 @@ internal fun Toggle(title: String, note: String?, on: Boolean, enabled: Boolean 
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         RowTitle(title, note, noteLines, Int.MAX_VALUE)
         if (LocalSettingsColors.current != null) {
-            Switch(checked = on, onCheckedChange = null, enabled = enabled)
+            Switch(checked = on, onCheckedChange = null, enabled = enabled, thumbContent = if (on) ({
+                Icon(painterResource(LocalIcons.current.check), null, Modifier.size(16.dp))
+            }) else null)
         } else {
             Box(Modifier.size(38.dp, 23.dp).background(colorResource(if (on) R.color.ink else R.color.modifier), RoundedCornerShape(50))
                 .padding(3.dp), contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart) {

@@ -20,7 +20,7 @@ internal fun rewritePrompt(instruction: String, text: String): String {
 }
 
 /** The output must stay staged until this returns true. Never pass an unverified file to the model parser. */
-internal fun copyVerifiedRewritePack(
+internal fun copyVerifiedPack(
     input: InputStream,
     output: OutputStream,
     size: Long = REWRITE_PACK_SIZE,

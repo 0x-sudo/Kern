@@ -1,25 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="offline_models_title">Offline speech packs</string>
-    <string name="offline_models_bundled">Whisper tiny · Built in</string>
-    <string name="offline_models_bundled_detail">Always available. Uses less storage than the optional packs.</string>
+    <string name="offline_models_bundled">Whisper Tiny</string>
     <string name="offline_models_small">Whisper small · Multilingual</string>
     <string name="offline_models_parakeet">Parakeet · English only</string>
-    <string name="offline_models_import">Import model file</string>
-    <string name="offline_models_import_detail">Choose the exact file from internal storage or Downloads.</string>
-    <string name="offline_models_source">%1$s · %2$d MB</string>
-    <string name="offline_models_stored">%d MB stored</string>
-    <string name="offline_models_missing">Not installed</string>
-    <string name="offline_models_inactive">Saved, not in use</string>
-    <string name="offline_models_ready">Ready</string>
-    <string name="offline_models_restore">Reactivate pack</string>
-    <string name="offline_models_revert_small">Use built-in Whisper tiny</string>
-    <string name="offline_models_revert_english">Use standard dictation</string>
-    <string name="offline_models_delete">Delete pack</string>
-    <string name="offline_models_delete_confirm">Delete this saved model file?</string>
-    <string name="offline_models_fast">Faster English dictation</string>
-    <string name="offline_models_fast_detail">Use Parakeet for English. Other languages and translations use Whisper.</string>
-    <string name="offline_models_import_english">Import and activate Parakeet to use it for English.</string>
+    <string name="offline_models_import_english">Install and enable Parakeet to use it for English.</string>
     <string name="offline_models_auto">Pick the English model for this phone</string>
     <string name="offline_models_auto_detail">If English dictation is consistently slow, enable Parakeet once installed. Kern keeps only timings and counts.</string>
     <string name="offline_models_compare">Compare models on this phone</string>

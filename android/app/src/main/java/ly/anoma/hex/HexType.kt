@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.ExperimentalTextApi
@@ -51,7 +52,7 @@ internal fun KernMaterialTheme(colors: ColorScheme, content: @Composable () -> U
         onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
     }
     CompositionLocalProvider(LocalIcons provides icons) {
-        MaterialTheme(colorScheme = colors, typography = remember(font) { typography(font.family()) }, content = content)
+        MaterialExpressiveTheme(colorScheme = colors, typography = remember(font) { typography(font.family()) }, content = content)
     }
 }
 

@@ -11,6 +11,9 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -117,7 +120,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
-            "studio" -> Page.Studio
+            "studio", PACKS -> Page.Studio
             MainActivity.PAGE_DIAGNOSTICS -> if (BuildConfig.DIAGNOSTICS) Page.Diagnostics else Page.Home
             else -> Page.Home
         })
@@ -244,7 +247,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     fun open(next: Page) {
         if (phase != SpeechPhase.Idle) cancel(); page = next
     }
-    var tool by rememberSaveable { mutableStateOf<String?>(null) }
+    var tool by rememberSaveable { mutableStateOf(PACKS.takeIf { startPage == PACKS }) }
     var studioParent by rememberSaveable { mutableStateOf(Page.Home) }
     var query by rememberSaveable { mutableStateOf("") }
     var searchResult by rememberSaveable { mutableStateOf<Page?>(null) }
@@ -269,7 +272,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val colors = MaterialTheme.colorScheme
     Box(Modifier.fillMaxSize().background(colors.background).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter) {
-        key(page, tool) {
+        if (page == Page.Studio && tool == PACKS) {
+            OfflineModels { back() }
+        } else key(page, tool) {
             val scroll = key(panel) { rememberScrollState() }
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(scroll)
                 .padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 24.dp),
@@ -279,7 +284,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         SettingsMark()
                         Column {
                             SettingsHeading(stringResource(page.title))
-                            if (setup.chosen) Label("On device  ·  No internet permission", size = 14, muted = true, lines = Int.MAX_VALUE)
+                            if (setup.chosen) Label("On-device typing  ·  No account", size = 14, muted = true, lines = Int.MAX_VALUE)
                         }
                     } else {
                         SettingsBackButton { back() }
@@ -303,18 +308,24 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         if (!setup.chosen) Card {
                             Entry(pluralStringResource(R.plurals.home_finish_setup, 1, 1), action = { setupPage(1) })
                         }
-                        Card { Entry(stringResource(R.string.studio), "Search settings and tools", action = { query = ""; studio() }) }
-                        Card {
-                            StudioShortcutRows { studio(it) }
-                            Rule()
-                            Entry(stringResource(Page.Keyboard.title), "Layout, corrections and key sounds", action = { open(Page.Keyboard) })
+                        val icons = LocalIcons.current
+                        FilledTonalButton(onClick = { query = ""; studio() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)) {
+                            Icon(painterResource(icons.actionSearch), null, Modifier.size(24.dp))
+                            Spacer(Modifier.width(14.dp))
+                            Text("Search settings and tools", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
                         }
-                        Card {
-                            Entry(stringResource(Page.Dictation.title), "Dictate or change voice settings", action = { open(Page.Dictation) })
-                            Rule()
-                            Entry(stringResource(Page.Privacy.title), "Stored data and permissions", action = { open(Page.Privacy) })
-                            Rule()
-                            Entry(stringResource(Page.Labs.title), "Advanced settings", action = { open(Page.Labs) })
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SettingsLink(APPEARANCE, "Colors, fonts, icons and key shapes", icons.palette, 0, 3) { studio(APPEARANCE) }
+                            SettingsLink(REACH, "One hand, split layout and cursor control", icons.reach, 1, 3) { studio(REACH) }
+                            SettingsLink(stringResource(Page.Keyboard.title), "Layout, corrections and key sounds", icons.keyboard, 2, 3) { open(Page.Keyboard) }
+                        }
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            SettingsLink(PACKS, "Dictionaries, dictation and rewriting", icons.packs, 0, 4) { studio(PACKS) }
+                            SettingsLink(stringResource(Page.Dictation.title), "Dictate or change voice settings", icons.mic, 1, 4) { open(Page.Dictation) }
+                            SettingsLink(stringResource(Page.Privacy.title), "Stored data and permissions", icons.lock, 2, 4) { open(Page.Privacy) }
+                            SettingsLink(stringResource(Page.Labs.title), "Advanced settings", icons.labs, 3, 4) { open(Page.Labs) }
                         }
                         if (testOnHome) PracticeCard(practice) { practice = it }
                     }
@@ -373,7 +384,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             WordsRows(speech, words, revision, customVocabulary, { open(Page.Replacements) }, { open(Page.WordsFile) })
                         }
                         Card {
-                            Entry("Offline speech models", "Import and manage verified packs", action = { studio("Speech models") })
+                            Entry(PACKS, "Download or import a voice model", action = { studio(PACKS) })
                         }
                     }
                     Page.Keyboard -> {
@@ -415,7 +426,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         // The promise is never cut short: it wraps, with the lock beside its first line.
                         Row(verticalAlignment = Alignment.Top) {
                             Image(painterResource(LocalIcons.current.lock), null, Modifier.padding(top = 3.dp).size(15.dp), colorFilter = ColorFilter.tint(colors.onSurface))
-                            Spacer(Modifier.width(8.dp)); Label("This keyboard has no internet permission.", weight = FontWeight.Medium, lines = Int.MAX_VALUE)
+                            Spacer(Modifier.width(8.dp)); Label("Typing and voice stay on device. Kern uses the internet only for approved pack downloads.", weight = FontWeight.Medium, lines = Int.MAX_VALUE)
                         }
                         Label("The app you type in receives your text. Clipboard history, learned words and voice corrections are optional. Avoid them in sensitive apps.", muted = true, lines = Int.MAX_VALUE)
                         Card { Entry("Manage stored data", action = { studio("Private data") }) }
@@ -432,7 +443,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
                             Card {
-                                Entry("Offline speech models", "Import models and choose faster English", action = { studio("Speech models") })
+                                Entry(PACKS, "Download or import a voice model", action = { studio(PACKS) })
                                 Rule()
                                 // Labs › Automatic listens for the language: off, Automatic dictates in one language, as before.
                                 Toggle(stringResource(R.string.listen_for_language), stringResource(R.string.listen_for_language_detail),

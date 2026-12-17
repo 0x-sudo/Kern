@@ -1,6 +1,11 @@
 Kern · Local Android keyboard
 
-This independent build has no internet permission. No account, telemetry, feedback upload or in-app updater. The app you type in receives what you insert. Its privacy policy still applies.
+Typing, speech recognition, image recognition and rewriting run on your device. No account, telemetry, feedback upload or in-app updater. The app you type in receives what you insert. Its privacy policy still applies.
+
+Optional downloads
+Android grants internet access to the entire app, including the keyboard. Kern uses it only after you confirm a specific batch in Languages & models. GitHub and its delivery service receive your IP address, download time, requested file names and standard connection details. Kern sends no typing, clipboard content, recordings or personal dictionary entries. There are no automatic downloads or background update checks.
+
+Kern checks the SHA-256 hash of each pack before installing it in private storage. Cancel stops remaining downloads. Finished packs stay installed. The app closes each request but cannot revoke Android’s internet permission. On GrapheneOS, use App permissions to turn Network off after downloading. Alternatively, import local packs with Network off.
 
 Voice
 Typing works without microphone access. Dictation asks for permission and processes audio on this device. Hiding the microphone key hides the shortcut only. You can revoke access in Android settings. Optional speech services return text to other apps if you enable them. Quick Settings dictation copies its result to the Android clipboard.

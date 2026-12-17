@@ -77,6 +77,7 @@ internal const val SILENCED_MS = 1000
 
 /** Said instead of "No speech heard" when [Silenced] ends a dictation. */
 internal const val MIC_MUTED_NOTE = "The phone muted the microphone"
+internal const val NO_VOICE_NOTE = "Install Whisper Tiny in Settings to use dictation."
 
 /** Whether a recording has so far read only exact zeros for [SILENCED_MS], fed its samples in order (leaving out the
  * head Labs › Dictation sounds zeroes itself). Once one sample isn't 0 it never is. */
@@ -203,6 +204,10 @@ internal class MicCapture(
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
         if (!canStart) return
+        if (!ModelStore.hasVoice(context)) {
+            publish(current(), NO_VOICE_NOTE)
+            return
+        }
         val long = end == null &&
             (place == DictationPlace.Keyboard || place == DictationPlace.Home) && context.longDictation
         if (long && !longSlots.reserve()) {
@@ -213,14 +218,22 @@ internal class MicCapture(
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
         publish(SpeechPhase.Opening)
-        // The model loads while the person speaks, not after they let go.
-        transcriber.execute {
-            try {
-                if (!ticket.cancelled) { ticket.prepareLoaded = recognizer.prepare(ticket.options); ticket.preparedAt = System.nanoTime() }
-            } catch (_: Throwable) {}
-        }
         recorder.execute {
             try {
+                if (ticket.cancelled) return@execute
+                if (!ModelStore.hasVerifiedVoice(context, engineFor(ticket.options))) {
+                    recordingFailed(ticket, NO_VOICE_NOTE)
+                    return@execute
+                }
+                // Only native loading runs in parallel with capture; verification happens before the mic opens.
+                transcriber.execute {
+                    try {
+                        if (!ticket.cancelled) {
+                            ticket.prepareLoaded = recognizer.prepare(ticket.options)
+                            ticket.preparedAt = System.nanoTime()
+                        }
+                    } catch (_: Throwable) {}
+                }
                 record(ticket)
             } catch (_: SecurityException) {
                 recordingFailed(ticket, "Allow the microphone in Kern")
@@ -374,7 +387,7 @@ internal class MicCapture(
                 val options = draft.options(chunk.continued)
                 val heard = recognizer.decode(chunk.pcm, chunk.pcm.size, options, ticket.job)
                 if (ticket.cancelled) return@execute
-                if (heard.text == null) ticket.chunkError = "Couldn’t transcribe. Try again."
+                if (heard.text == null) ticket.chunkError = heard.note ?: "Couldn’t transcribe. Try again."
                 ticket.chunkNote = heard.note ?: ticket.chunkNote
                 val written = heard.spoken?.takeIf { it in options.languages }?.let(options::writtenIn) ?: options
                 val fresh = draft.add(heard.text.orEmpty(), written, chunk.continued)
@@ -447,7 +460,7 @@ internal class MicCapture(
                 // Labs › Automatic listens for the language: formatted and inserted in the language it was written in.
                 val options = heard.spoken?.let(ticket.options::writtenIn) ?: ticket.options
                 when (val text = heard.text?.let { SpokenText.format(it, options) }) {
-                    null -> complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
+                    null -> complete(ticket, heard.note ?: "Couldn’t transcribe. Try again.", failed = true)
                     "" -> complete(ticket, "No speech heard")
                     else -> complete(ticket, dictationNote(note, heard.note), text, heard.text, options)
                 }

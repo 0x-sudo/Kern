@@ -42,7 +42,7 @@ static void drop_pool(whisper_context *ctx) {
     pools.erase(found);
 }
 extern "C" JNIEXPORT jlong JNICALL
-Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstring file) {
+Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstring file, jboolean small) {
     try {
 #ifdef NDEBUG
         // whisper.cpp also installs this callback for ggml. Set it before either engine starts.
@@ -77,7 +77,7 @@ Java_ly_anoma_hex_speech_Whisper_load(JNIEnv *env, jobject, jobject assets, jstr
             ctx = whisper_init_from_buffer_with_params(data, AAsset_getLength(model.get()), options);
         }
 #ifndef NDEBUG
-        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", file ? "small" : "tiny", ctx ? "loaded" : "failed");
+        __android_log_print(ANDROID_LOG_DEBUG, "HexSpeech", "%s model %s", small ? "small" : "tiny", ctx ? "loaded" : "failed");
 #endif
         return reinterpret_cast<jlong>(ctx);
     } catch (...) {
@@ -372,7 +372,7 @@ Java_ly_anoma_hex_speech_Whisper_decode(JNIEnv *env, jobject, jlong handle, jboo
     // Longer, the speech plus 12.8 s (640 frames), rounded up to 64, until that reaches Whisper's full
     // 1500 (about 16.7 s and more). On 53 long clips in six languages (8.5-30 s) that margin made no clip
     // worse than the full window; at 576 and less clips start to lose words, so don't lower it without
-    // rerunning the long-clip check (benchmark/README.md). The bundled tiny model keeps the full window;
+    // rerunning the long-clip check (benchmark/README.md). Tiny keeps the full window;
     // shortened, it repeats itself.
     if (small) {
         const int speech = static_cast<int>(std::ceil(count * 50.0 / 16000));

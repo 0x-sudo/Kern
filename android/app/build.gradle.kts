@@ -45,6 +45,15 @@ val prepareSpeechModel by tasks.registering {
     }
 }
 
+// Keep the source dictionaries for tests and release packs. Only English ships in Kern.
+val baseAssets = layout.buildDirectory.dir("generated/kern/assets")
+val kernAssets by tasks.registering(Sync::class) {
+    from("src/main/assets") {
+        for (code in listOf("de", "es", "fr", "it", "nb", "pt")) exclude("typing/$code.*")
+    }
+    into(baseAssets)
+}
+
 // Labs › Dictation sounds plays desktop Hex's own sound sets, read from the repository rather than copied: the
 // dictation sounds of each set only (none of the onboarding sounds), as assets/sounds/<set>/<sound>.wav.
 val soundAssets = layout.buildDirectory.dir("generated/sounds/assets")
@@ -103,7 +112,7 @@ android {
         minSdk = 31
         targetSdk = 36
         versionCode = 6
-        versionName = "0.2.4"
+        versionName = "0.2.5"
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
         // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
@@ -171,12 +180,12 @@ android {
     // TypingModel.asset maps each typing file through openFd, which fails on a compressed asset (TypingAssetsTest).
     // Labs › Dictation sounds hands SoundPool each sound through openFd too.
     androidResources { noCompress += listOf("bin", "hextm", "valid", "capitals", "spellings", "wav") }
-    for (variant in listOf("debug", "release", "preview", "offline")) {
+    sourceSets["main"].assets.setSrcDirs(listOf("src/privatePolicy", soundAssets))
+    sourceSets["offline"].assets.srcDir(baseAssets)
+    for (variant in listOf("debug", "release", "preview")) {
+        sourceSets[variant].assets.srcDir("src/main/assets")
         sourceSets[variant].assets.srcDir(modelAssets)
-        sourceSets[variant].assets.srcDir(soundAssets)
     }
-    sourceSets["offline"].assets.srcDir("src/diagnostics/assets")
-    sourceSets["main"].assets.srcDir("src/privatePolicy")
     // The Hex words file's shared cases, read by path rather than copied (docs/specs/hex-words.md).
     sourceSets["test"].resources.srcDir("../../tests/fixtures/hex-words")
     compileOptions {
@@ -187,7 +196,7 @@ android {
 
 androidComponents {
     onVariants(selector().withBuildType("offline")) { variant ->
-        variant.outputs.forEach { it.versionCode.set(8) }
+        variant.outputs.forEach { it.versionCode.set(9) }
     }
     onVariants(selector().withBuildType("preview")) { variant ->
         val name = "${android.defaultConfig.versionName}-preview.$previewBuild"
@@ -230,7 +239,10 @@ val verifyTypingModels by tasks.registering {
         }
     }
 }
-tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictationSounds, verifyFonts, verifyTypingModels) }
+tasks.matching { it.name == "preOfflineBuild" }.configureEach { dependsOn(kernAssets) }
+tasks.matching { it.name in listOf("prePreviewBuild", "preDebugBuild", "preReleaseBuild") }
+    .configureEach { dependsOn(prepareSpeechModel) }
+tasks.named("preBuild").configure { dependsOn(prepareDictationSounds, verifyFonts, verifyTypingModels) }
 // Every native library the APK ships, Hex's own and AndroidX's prebuilt ones, gets the check Hex's get when they are built
 // (src/main/cpp/check-imports.cmake): no call that starts, replaces or traces a process or loads a shared object, and
 // nothing exported but JNI entry points.
@@ -255,8 +267,8 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.10.1")
     // The style bundle Android's password managers require to render inline suggestions in the strip.
     implementation("androidx.autofill:autofill:1.1.0")
-    implementation(platform("androidx.compose:compose-bom:2025.05.01"))
-    implementation("androidx.compose.material3:material3")
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    implementation("androidx.compose.material3:material3:1.5.0-alpha18")
     // The keyboard's emoji panel (Apache 2.0): categories, recents and skin tones, all kept on the device.
     implementation("androidx.emoji2:emoji2-emojipicker:1.7.0")
     testImplementation("junit:junit:4.13.2")

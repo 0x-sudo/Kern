@@ -1,20 +1,24 @@
 package ly.anoma.hex.typing
 
+import android.content.Context
 import android.content.res.AssetManager
 import java.io.File
 import java.io.FileInputStream
+import java.io.IOException
 import java.io.Reader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
 import java.util.PriorityQueue
 import java.util.concurrent.ConcurrentHashMap
+import ly.anoma.hex.BuildConfig
 
 /** HXTM v3: sorted letter-code spellings, quantized unigram costs and CSR bigram rows.
  * All large tables stay in the read-only file mapping, including when mapped inside the APK. */
 internal class TypingModel private constructor(private val data: ByteBuffer, val language: String,
                                               private val validWords: ByteBuffer?, list: Reader,
-                                              val capitals: Capitals? = null, val spellings: Spellings? = null) : Lexicon {
+                                              val capitals: Capitals? = null, val spellings: Spellings? = null,
+                                              val personalOnly: Boolean = false) : Lexicon {
     private fun u8(pos: Int) = data.get(pos).toInt() and 255
     private fun int(pos: Int) = data.getInt(pos)
     val words = int(8)
@@ -34,8 +38,9 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
     fun code(c: Char) = codes[c] ?: 0
     fun character(code: Int) = chars[code]
     init {
-        require(int(0) == 0x4d545848 && int(4) == 3 && words in 1..250000 && pairs in 0..2000000 &&
-            blobBytes > 0 && blob.toLong() + blobBytes == data.limit().toLong())
+        require(int(0) == 0x4d545848 && int(4) == 3 && pairs in 0..2000000 &&
+            blob.toLong() + blobBytes == data.limit().toLong())
+        require(if (personalOnly) words == 0 && pairs == 0 && blobBytes == 0 else words in 1..250000 && blobBytes > 0)
         val lang = (24..27).map { u8(it) }.filter { it != 0 }.map { it.toChar() }.joinToString("")
         require(lang == language && int(starts) == 0 && int(starts + 4 * words) == blobBytes &&
             int(rows) == 0 && int(rows + 4 * words) == pairs)
@@ -282,9 +287,10 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
     data class SecondaryWord(val text: String, val frequencyCost: Int)
 
     /** Read the most frequent eligible words once, off the input thread, for the secondary strip. */
-    fun secondaryWords(limit: Int, excluded: Set<String>): List<SecondaryWord> {
+    fun secondaryWords(limit: Int, excluded: Set<String>, cancelled: () -> Boolean = { false }): List<SecondaryWord> {
         val counts = IntArray(256)
         for (word in 0 until words) {
+            if (word % 256 == 0 && cancelled()) return emptyList()
             if (!neverSuggest.blocks(word, swears = false)) counts[frequencyCost(word)]++
         }
         val result = ArrayList<SecondaryWord>(limit)
@@ -296,6 +302,7 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
         }
         val buckets = Array(ceiling + 1) { ArrayList<String>() }
         for (word in 0 until words) {
+            if (word % 256 == 0 && cancelled()) return emptyList()
             val cost = frequencyCost(word)
             if (cost > ceiling || neverSuggest.blocks(word, swears = false)) continue
             val spelling = text(word)
@@ -335,10 +342,62 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
 
     companion object {
         private const val UNCOUNTED = 256
-        private val sharedAssets = HashMap<String, TypingModel>()
+        private class EnglishAsset {
+            private var model: TypingModel? = null
+            @Synchronized fun read(assets: AssetManager): TypingModel =
+                model ?: asset(assets, "en").also { model = it }
+        }
+        @Volatile private var sharedEnglish = EnglishAsset()
         /** Process-shared read-only asset model, so the keyboard and SpeechModel share one mapping of en.hextm. */
-        @Synchronized fun sharedAsset(assets: AssetManager, language: String): TypingModel =
-            sharedAssets.getOrPut(language) { asset(assets, language) }
+        fun sharedAsset(assets: AssetManager, language: String): TypingModel {
+            require(language == "en")
+            return sharedEnglish.read(assets)
+        }
+
+        fun releaseSharedAsset() { sharedEnglish = EnglishAsset() }
+
+        /** The caller runs this on a worker, after selecting the language. */
+        fun installed(context: Context, language: String): TypingModel? {
+            return try {
+                when {
+                    language == "en" -> sharedAsset(context.assets, language)
+                    BuildConfig.BUILD_TYPE != "offline" -> asset(context.assets, language)
+                    else -> DictionaryPacks.directory(context, language)?.let { directory ->
+                        context.assets.open(NEVER_SUGGEST).bufferedReader().use { list ->
+                            file(File(directory, "$language.hextm"), language, list)
+                        }
+                    }
+                }
+            } catch (_: IOException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IndexOutOfBoundsException) {
+                null
+            }
+        }
+
+        fun forKeyboard(context: Context, language: String): TypingModel? =
+            installed(context, language) ?: if (language != "en") {
+                context.assets.open(NEVER_SUGGEST).bufferedReader().use { personalOnly(language, it) }
+            } else null
+
+        const val NEVER_SUGGEST = "typing/never-suggest.tsv"
+
+        /** Keep language-specific personal entries and shortcuts without borrowing English's corpus. */
+        fun personalOnly(language: String, list: Reader): TypingModel {
+            val alphabet = "'abcdefghijklmnopqrstuvwxyzàáâãäåæçèéêëìíîïñòóôõöøùúûüÿœß".toList().sorted()
+            // An empty HXTM: the alphabet, one word offset and one pair offset, both zero.
+            val model = ByteBuffer.allocate(28 + 8 * alphabet.size + 8).order(ByteOrder.LITTLE_ENDIAN)
+            model.putInt(0, 0x4d545848).putInt(4, 3).putInt(20, alphabet.size)
+            for ((i, c) in language.withIndex()) model.put(24 + i, c.code.toByte())
+            for ((i, c) in alphabet.withIndex()) {
+                val at = 28 + 8 * i
+                val code = (i + 1).toByte()
+                model.putInt(at, c.code).put(at + 4, code).put(at + 5, code)
+            }
+            return TypingModel(model, language, null, list, personalOnly = true)
+        }
         private fun mapped(channel: FileChannel, offset: Long, size: Long): ByteBuffer {
             require(size in 1L..32_000_000L)
             return channel.map(FileChannel.MapMode.READ_ONLY, offset, size).order(ByteOrder.LITTLE_ENDIAN)
@@ -349,26 +408,25 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
             for (sidecar in listOfNotNull(valid, capitals, spellings)) require(sidecar.get(sidecar.limit() - 1) == 10.toByte())
             return TypingModel(model, language, valid, list, capitals?.let(::Capitals), spellings?.let(::Spellings))
         }
-        fun asset(assets: AssetManager, language: String): TypingModel {
+        private fun asset(assets: AssetManager, language: String): TypingModel {
             fun read(name: String) = assets.openFd("typing/" + name).use { fd ->
                 FileInputStream(fd.fileDescriptor).use { mapped(it.channel, fd.startOffset, fd.declaredLength) }
             }
             val names = assets.list("typing").orEmpty()
-            val capitals = if (language + ".capitals" in names) read(language + ".capitals") else null
-            val valid = if (language + ".valid" in names) read(language + ".valid") else null
-            val spellings = if (language + ".spellings" in names) read(language + ".spellings") else null
-            return assets.open("typing/never-suggest.tsv").bufferedReader().use { list ->
-                open(read(language + ".hextm"), language, valid, list, capitals, spellings)
-            }
+            val capitals = if ("$language.capitals" in names) read("$language.capitals") else null
+            val valid = if ("$language.valid" in names) read("$language.valid") else null
+            val spellings = if ("$language.spellings" in names) read("$language.spellings") else null
+            return assets.open(NEVER_SUGGEST).bufferedReader().use { open(read("$language.hextm"), language, valid, it, capitals, spellings) }
         }
-        fun file(file: File, language: String): TypingModel {
+        fun file(file: File, language: String): TypingModel =
+            File(file.parentFile, "never-suggest.tsv").bufferedReader().use { list -> file(file, language, list) }
+
+        fun file(file: File, language: String, list: Reader): TypingModel {
             fun read(f: File) = FileInputStream(f).use { mapped(it.channel, 0, f.length()) }
             val valid = File(file.parentFile, language + ".valid").takeIf { it.isFile }?.let(::read)
             val capitals = File(file.parentFile, language + ".capitals").takeIf { it.isFile }?.let(::read)
             val spellings = File(file.parentFile, language + ".spellings").takeIf { it.isFile }?.let(::read)
-            return File(file.parentFile, "never-suggest.tsv").bufferedReader().use { list ->
-                open(read(file), language, valid, list, capitals, spellings)
-            }
+            return open(read(file), language, valid, list, capitals, spellings)
         }
     }
 }

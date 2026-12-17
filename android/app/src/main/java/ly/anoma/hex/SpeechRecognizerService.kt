@@ -86,6 +86,7 @@ class HexRecognitionService : RecognitionService() {
             !SpeechRecognizerLab.enabled(this) -> callback.send { it.error(SpeechRecognizer.ERROR_CLIENT) }
             listener != null || capture.phase != SpeechPhase.Idle ->
                 callback.send { it.error(SpeechRecognizer.ERROR_RECOGNIZER_BUSY) }
+            !ly.anoma.hex.speech.ModelStore.hasVoice(this) -> callback.send { it.error(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) }
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 callback.send { it.error(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) }
             else -> {

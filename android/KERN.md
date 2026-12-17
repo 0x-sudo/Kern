@@ -4,7 +4,7 @@ Kern ships one Android APK. `main` is the fork. [Hex `dev`](https://github.com/a
 
 ## Build
 
-Use JDK 21, Android SDK 36, Build Tools 36.0.0, NDK 27.2.12479018 and CMake 3.22.1. Set `ANDROID_HOME` to the SDK. The first build needs network access for dependencies and pinned models.
+Use JDK 21, Android SDK 36, Build Tools 36.0.0, NDK 27.2.12479018 and CMake 3.22.1. Set `ANDROID_HOME` to the SDK. The first build needs network access for dependencies and pinned native sources.
 
 ```sh
 cd android
@@ -12,7 +12,11 @@ cd android
 bash scripts/verify-kern.sh app/build/outputs/apk/offline/app-offline-unsigned.apk
 ```
 
-Output: `app/build/outputs/apk/offline/app-offline-unsigned.apk`. Keep the signing key outside the repo. Verify the final permissions, native libraries and bundled model before signing.
+Output: `app/build/outputs/apk/offline/app-offline-unsigned.apk`. Keep the signing key outside the repo. Verify the final permissions, native libraries, size and base assets before signing.
+
+## Optional packs
+
+[Kern data packs](https://github.com/0x-sudo/Kern/actions/workflows/kern-packs.yml) publishes data separately on a new `packs-vN` tag. Keep existing releases intact. The workflow checks dictionary sources and pinned model hashes, then publishes licenses and checksums. Pin the **published ZIPs** by size and SHA-256 in `DictionaryPacks.kt` (ZIP timestamps vary). Update the release path in `PackTransfer.kt`. Check all ten files before shipping a new app. Network permission applies to the entire APK. Keep network calls restricted to user-approved pack transfers.
 
 ## Take upstream updates
 

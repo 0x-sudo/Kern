@@ -14,17 +14,10 @@ import androidx.compose.ui.unit.dp
 
 private data class Section(val name: String, val hint: String, val tags: String = "")
 
-private const val REACH = "Reach and gestures"
+internal const val REACH = "Reach and gestures"
 internal const val APPEARANCE = "Appearance"
 private val reach = Section(REACH, "One-handed mode, split keys and cursor control", "one hand split floating trackpad cursor space drag motor")
 private val appearance = Section(APPEARANCE, "Colors, fonts, icons and key shapes", "solar icon style bold duotone outline linear broken system colors dark theme wallpaper reduce motion bigger keys font size haptics oled google sans flex system font typeface import ttf otf")
-
-@Composable
-internal fun StudioShortcutRows(open: (String) -> Unit) {
-    Entry(appearance.name, "Colors, fonts, icons and key shapes", action = { open(appearance.name) })
-    Rule()
-    Entry(reach.name, "One hand, split layout and cursor control", action = { open(reach.name) })
-}
 
 private val sections = listOf(
     Section("Profiles", "Choose how each app types and learns", "shield incognito automatic rules private work chat code"),
@@ -35,7 +28,7 @@ private val sections = listOf(
     Section("Templates and tools", "Build shortcuts and text transformations", "snippets recipe date fields calculator macro edit"),
     Section("Voice editing", "Review speech and customize how it reads", "dictation commands spell pronunciation meeting"),
     Section("Long dictation", "Set recording and pause behavior", "voice continuous duration minutes"),
-    Section("Speech models", "Manage offline voice packs", "whisper parakeet fast english model import faster english dictation pick the english model for this phone"),
+    Section(PACKS, "Manage dictionaries and offline models", "download packs dictionaries dictionary languages german portuguese french norwegian spanish italian qwen whisper parakeet fast english model import faster english dictation pick the english model for this phone"),
     Section("Rewrite and translate", "Work on selected text on this device", "local ai language translation"),
     Section("Handwriting and images", "Recognize text locally and review the result", "ocr photo scan draw"),
     Section("Accessible typing", "Practice large targets and alternative input", "talkback scan switch dwell motor"),
@@ -92,7 +85,6 @@ internal fun StudioPage(name: String?, query: String, search: (String) -> Unit, 
         "Templates and tools" -> RecipeStudio()
         "Voice editing" -> VoiceStudio()
         "Long dictation" -> LongVoiceSettings()
-        "Speech models" -> OfflineModels()
         "Rewrite and translate" -> RewriteStudio()
         "Handwriting and images" -> VisionStudio()
         "Accessible typing" -> AccessStudio()

@@ -1,5 +1,6 @@
 package ly.anoma.hex.speech
 
+import java.io.RandomAccessFile
 import ly.anoma.hex.speech.ModelStore.Problem
 import ly.anoma.hex.speech.ModelStore.State
 import org.junit.Assert.*
@@ -12,6 +13,34 @@ class ModelStoreTest {
     private val good = "GGUFtrusted".encodeToByteArray()
     private val store = ModelStore("test", good.size.toLong(),
         "7bcec9a7cf8a8556de07619e6c365766a457120a54cf0b6939dc7ae6ce843b57", "test.gguf", "GGUF")
+
+    @Test fun permissionGateOnlyCountsActiveFilesOfThePinnedLength() {
+        val dir = files.newFolder()
+        assertFalse(ModelStore.hasVoiceIn(dir))
+        for (pack in listOf(ModelStore.tiny, ModelStore.small, ModelStore.english)) {
+            val active = dir.resolve(pack.fileName)
+            active.writeText("invalid model")
+            assertFalse(ModelStore.hasVoiceIn(dir))
+            RandomAccessFile(active, "rw").use { it.setLength(pack.size) }
+            // Even with an invalid header, the permission gate only reads file metadata.
+            assertTrue(ModelStore.hasVoiceIn(dir))
+            assertEquals(pack != ModelStore.english, ModelStore.hasVoiceIn(dir, fasterEnglish = false))
+            assertNull(pack.rollbackIn(dir))
+            assertFalse(ModelStore.hasVoiceIn(dir))
+            assertNull(pack.deleteIn(dir))
+        }
+    }
+
+    @Test fun tinyImportRejectsWrongBytesBeforeOpeningTheModel() {
+        assertEquals("ggml-tiny-q5_1.bin", ModelStore.tiny.sourceName)
+        assertEquals(32_152_673L, ModelStore.tiny.size)
+        val dir = files.newFolder()
+        assertEquals(Problem.Size, ModelStore.tiny.importIn(dir, { "lmgg".byteInputStream() }) {
+            error("must not open native model")
+        })
+        assertFalse(ModelStore.hasVoiceIn(dir))
+        assertEquals(0L, ModelStore.tiny.storageBytesIn(dir))
+    }
 
     @Test fun checksPinnedBytesBeforeTryingTheModel() {
         val dir = files.newFolder()

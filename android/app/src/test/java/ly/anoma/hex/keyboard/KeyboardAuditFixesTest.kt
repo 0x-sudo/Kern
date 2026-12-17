@@ -4,11 +4,14 @@ import android.content.SharedPreferences
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
 import java.io.File
+import java.io.StringReader
+import java.util.concurrent.Executor
 import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.typing.AdaptiveTouch
 import ly.anoma.hex.typing.KeyGrid
 import ly.anoma.hex.typing.KeyPoint
 import ly.anoma.hex.typing.KeyRect
+import ly.anoma.hex.typing.PersonalWords
 import ly.anoma.hex.typing.SpatialDecoder
 import ly.anoma.hex.typing.Suggestion
 import ly.anoma.hex.typing.TouchPlane
@@ -197,6 +200,9 @@ class KeyboardAuditFixesTest {
         selEnd: Int = initial.length,
         var lang: Spoken = Spoken.English,
         val adaptive: AdaptiveTouch? = null,
+        loadDecoder: (String) -> SpatialDecoder? = { SpatialDecoder(model(it)) },
+        background: Executor = Executor { it.run() },
+        readPersonal: ((TypingModel) -> PersonalWords)? = null,
     ) {
         val prefs = TypingPreferences(MemoryPrefs())
         val editor = FakeEditor(initial, selStart, selEnd)
@@ -208,7 +214,9 @@ class KeyboardAuditFixesTest {
             feedback = prefs,
             layoutLanguage = { lang },
             typingLanguage = { lang.layoutCode },
-            loadDecoder = { SpatialDecoder(model(it)) },
+            loadDecoder = loadDecoder,
+            background = background,
+            readPersonal = readPersonal,
             clock = { now },
             main = null,
             adaptiveTouch = { adaptive },
@@ -232,6 +240,53 @@ class KeyboardAuditFixesTest {
                 now += 80
             }
         }
+    }
+
+    @Test fun dictionaryPackChangesKeepTheLayoutLiteralUntilTheCurrentLoadFinishes() {
+        val pending = ArrayDeque<Runnable>()
+        val packs = model("es")
+        var installed = true
+        lateinit var h: Harness
+        h = Harness(lang = Spoken.Spanish, background = Executor { pending.addLast(it) },
+            loadDecoder = { language ->
+                if (installed) {
+                    installed = false
+                    h.engine.dictionaryPackChanged(language, reload = true)
+                    SpatialDecoder(packs)
+                } else SpatialDecoder(TypingModel.personalOnly(language, StringReader("")))
+            },
+            readPersonal = { model -> PersonalWords(model, listOf("Ñandutí"), mapOf("mn" to "Mi número")) })
+
+        assertFalse(h.engine.swipes)
+        h.tap("des")
+        h.engine.space()
+        assertEquals("Des ", h.editor.text.toString())
+        pending.removeFirst().run() // The result of this load was invalidated while it was running.
+        assertFalse(h.engine.swipes)
+        assertEquals(1, pending.size)
+        while (pending.isNotEmpty()) pending.removeFirst().run()
+        assertEquals(Spoken.Spanish, h.surface.lastPage?.language)
+        assertTrue(h.engine.swipeUnreadable)
+        h.tap("mn")
+        h.engine.space()
+        assertEquals("Des Mi número ", h.editor.text.toString())
+        h.tap("ña")
+        assertTrue(h.surface.lastShown.any { it?.text == "Ñandutí" })
+    }
+
+    @Test fun trimmingDropsTheActivePackAndItsSwipeUntilTheNextConfiguration() {
+        val pending = ArrayDeque<Runnable>()
+        val h = Harness(lang = Spoken.Spanish, background = Executor { pending.addLast(it) })
+        pending.removeFirst().run()
+        assertNotNull(h.engine.beginSwipe())
+        h.engine.dictionaryPackChanged(language = null, reload = false)
+        h.engine.endSwipe(listOf("hola"))
+        assertEquals("", h.editor.text.toString())
+        assertFalse(h.engine.swipes)
+        assertTrue(pending.isEmpty())
+        h.engine.configureTyping()
+        pending.removeFirst().run()
+        assertTrue(h.engine.swipes)
     }
 
     @Test fun optimisticSelectionCollapseFixesDoubleDeleteAndAutocorrectBeforeHostEcho() {

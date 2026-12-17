@@ -53,12 +53,14 @@ import ly.anoma.hex.speech.Signature
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.speech.SpeechOptions
 import ly.anoma.hex.speech.SpeechModel
+import ly.anoma.hex.speech.ModelStore
 import ly.anoma.hex.speech.SpeechPreferences
 import ly.anoma.hex.speech.Spoken
 import ly.anoma.hex.speech.keepAwake
 import ly.anoma.hex.speech.swipeUnreadableIn
 import ly.anoma.hex.speech.typingLayout
 import ly.anoma.hex.typing.AdaptiveTouchStore
+import ly.anoma.hex.typing.DictionaryPacks
 import ly.anoma.hex.typing.FastTaps
 import ly.anoma.hex.typing.ExtraWords
 import ly.anoma.hex.typing.PersonalDictionary
@@ -142,9 +144,15 @@ class HexKeyboard : InputMethodService() {
     private val dictionaryChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         engine.personalWordsChanged(TypingProfile.from(key))
     }
+    private val dictionaryPackChanged = SharedPreferences.OnSharedPreferenceChangeListener { _, language ->
+        val secondaryChanged = ExtraWords.dictionaryPackChanged(this, language)
+        if (engine.swiping && (language == null || language == typingLanguage)) view?.cancelGestures()
+        engine.dictionaryPackChanged(language, reload = inField && isInputViewShown && view != null)
+        if (secondaryChanged) engine.secondaryWordsChanged()
+    }
     internal val engine by lazy {
         KeyboardEngine(InputConnectionTarget(this), feedback, { layoutLanguage }, { typingLanguage },
-            { SpatialDecoder(TypingModel.sharedAsset(assets, it)) },
+            { language -> TypingModel.forKeyboard(applicationContext, language)?.let(::SpatialDecoder) },
             readProfilePersonal = { model, profile -> PersonalWords.read(this, model, profile.name) },
             completionLanguage = { KeyDesign.current?.language?.layoutCode ?: feedback.layout?.takeIf { !it.labs || feedback.arabicLayout }?.layoutCode ?: preferences.spoken.code },
             background = words,
@@ -286,6 +294,7 @@ class HexKeyboard : InputMethodService() {
         getSharedPreferences(StudioTheme.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(themeChanged)
         getSharedPreferences("typing", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(typingChanged)
         PersonalDictionary.preferences(this).registerOnSharedPreferenceChangeListener(dictionaryChanged)
+        getSharedPreferences(DictionaryPacks.PREFS, MODE_PRIVATE).registerOnSharedPreferenceChangeListener(dictionaryPackChanged)
         KeyDesign.prepare(this)
         ExtraWords.prepare(this)
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
@@ -399,6 +408,7 @@ class HexKeyboard : InputMethodService() {
         } else {
             // The swapped-in keyboard is shown for the first time: give it what onStartInputView would. Back from the
             // collapsed bar in the same field, a word half-typed before Voice only keeps its suggestions.
+            ExtraWords.prepare(this)
             engine.configureTyping(keepWord = keepDictation)
             view?.status(capture.phase, idleHint())
             viewing = true
@@ -564,6 +574,7 @@ class HexKeyboard : InputMethodService() {
         view?.cancelGestures()
         // Another type in the same box: back to its keys, as a new field opens (configureTyping draws them).
         if (typeChanged) view?.closeMenu(configure = false)
+        ExtraWords.prepare(this)
         engine.configureTyping()
         view?.status(capture.phase, idleHint())
         if (BuildConfig.DIAGNOSTICS && !engine.secure) Diagnostics.keyboardShown(this, info.packageName, false, fieldNotice())
@@ -713,13 +724,18 @@ class HexKeyboard : InputMethodService() {
     /** A swipe in a dictation language without a typing model types nothing: the strip names the language until typing
      * starts, a tap or its ✕ (in place of Hex Preview's update line, which comes back in the next field). */
     private fun swipeUnavailable() {
-        val language = swipeUnreadableIn(feedback.layout, preferences.spoken) ?: return
+        val language = swipeUnreadableIn(feedback.layout, preferences.spoken) ?: layoutLanguage.label
         view?.notice(StripNotice(getString(R.string.keyboard_note_swipe, language), getString(R.string.keyboard_note_dismiss),
             tap = {}, dismiss = {}))
     }
     internal fun beginSpeech(): Boolean {
         if (!inField || voiceEditField != null || engine.secure || currentInputConnection == null || !capture.canStart)
             return false
+        if (!ModelStore.hasVoice(this)) {
+            startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_PAGE, ly.anoma.hex.PACKS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+            return false
+        }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, ly.anoma.hex.VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             view?.status(capture.phase, idleHint())
@@ -775,6 +791,7 @@ class HexKeyboard : InputMethodService() {
             engine.secure -> idleHint()
             currentInputConnection == null -> getString(R.string.voice_only_unavailable)
             !capture.canStart -> getString(R.string.keyboard_note_microphone)
+            !ModelStore.hasVoice(this) -> ly.anoma.hex.speech.NO_VOICE_NOTE
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 getString(R.string.keyboard_hint_microphone)
             else -> null
@@ -1019,6 +1036,11 @@ class HexKeyboard : InputMethodService() {
     // (Android 14+ delivers TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND rather than RUNNING_*).
     override fun onTrimMemory(level: Int) {
         super.onTrimMemory(level)
+        if (level >= TRIM_MEMORY_RUNNING_LOW && !isInputViewShown) {
+            engine.dictionaryPackChanged(language = null, reload = false)
+            ExtraWords.release()
+            TypingModel.releaseSharedAsset()
+        }
         if (level >= TRIM_MEMORY_RUNNING_LOW) SpeechModel.releaseSoon()
     }
     override fun onDestroy() {
@@ -1026,6 +1048,9 @@ class HexKeyboard : InputMethodService() {
         getSharedPreferences(StudioTheme.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(themeChanged)
         getSharedPreferences("typing", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(typingChanged)
         PersonalDictionary.preferences(this).unregisterOnSharedPreferenceChangeListener(dictionaryChanged)
+        getSharedPreferences(DictionaryPacks.PREFS, MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(dictionaryPackChanged)
+        engine.dictionaryPackChanged(language = null, reload = false)
+        ExtraWords.release()
         fieldGeneration++
         studio.reset()
         publishProfile(ProfileSelection.Default)

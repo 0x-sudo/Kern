@@ -18,6 +18,12 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 add_compile_options(-fvisibility=hidden -ffunction-sections -fdata-sections)
+# Optimize across archive boundaries. Bound parallel link memory on CI.
+if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
+    set(HEX_LTO "-flto=thin")
+    add_compile_options(${HEX_LTO})
+    add_link_options(${HEX_LTO} -Wl,--thinlto-jobs=2,--icf=safe)
+endif()
 # A keyboard's process should not carry code that forks, executes programs, sets a ptracer or loads shared objects from
 # a path: the patch keeps ggml_abort's backtrace in process (stock ggml forks gdb or lldb). A bump it no longer fits fails.
 # whisper-state-timings.patch reads a decode's encoder and decoder time from its own state, and whisper-threadpool.patch
@@ -48,7 +54,7 @@ add_custom_command(TARGET hexspeech POST_BUILD VERBATIM
 # Parakeet in transcribe.cpp's model registry, so the linker drops the other families. Either failing to apply fails
 # the build.
 include(ExternalProject)
-set(HEXENGLISH_FLAGS "-fvisibility=hidden -ffunction-sections -fdata-sections")
+set(HEXENGLISH_FLAGS "${HEX_LTO} -fvisibility=hidden -ffunction-sections -fdata-sections")
 ExternalProject_Add(transcribe_cpp
     URL https://codeload.github.com/anomalyco/transcribe.cpp/tar.gz/60bed89dab84f7c1fddc3a17ad7fa8a27ddfba19
     URL_HASH SHA256=45dbe23f9d061ba9182ff93770c61fa608cd53c8f3b6503c4efca1c9fd1045f6

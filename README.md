@@ -2,9 +2,9 @@
 
 **An offline Android keyboard for typing and optional dictation.**
 
-Android 12+ · ARM64 · No account · No internet permission
+Android 12+ · ARM64 · No account · Offline typing · Optional downloads
 
-[![Kern APK build](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml/badge.svg?branch=main)](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) · **[Download Kern.apk from Releases](https://github.com/0x-sudo/Kern/releases)**
+[![Kern APK build](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml/badge.svg?branch=main)](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) · **[Download Kern.apk from Releases](https://github.com/0x-sudo/Kern/releases/latest/download/Kern.apk)**
 
 <p align="center">
   <a href=".github/assets/kern/lagoon.png"><img src=".github/assets/kern/lagoon.png" width="48%" alt="Lagoon with suggestions for dream"></a>
@@ -27,7 +27,7 @@ Android 12+ · ARM64 · No account · No internet permission
 | Make keys easier to read | Use Android’s colors, change key shapes and size, or reduce motion. |
 | Type differently in each app | Set up Chat, Work, Code and Private profiles. Turn on Shield to pause learning and clipboard history. |
 | Fix text quickly | Slide on Space to move the cursor. Preview edits and undo them. |
-| Stay offline | Use the included speech model or hide the mic key. Typing works with microphone access denied. |
+| Stay offline | Type without Network or microphone access. Add voice only if you need it. |
 
 ## Get started
 
@@ -41,9 +41,23 @@ Kern follows Android’s colors and light or dark mode by default. In **Appearan
 
 Under **Keyboard**, turn **Key sounds** and **Haptics** on or off independently. Key sounds start off unless you previously chose a custom click volume.
 
+## Languages & models
+
+These controls are in the 0.2.5 build on `main`. The [0.2.3 release](https://github.com/0x-sudo/Kern/releases/tag/v0.2.3) still bundles dictionaries and Whisper Tiny and has no internet permission.
+
+English typing and Polish suggestions are included. **Settings → Languages & models** lets you choose any combination of dictionaries, dictation and rewriting. Tap **Review** to see the total size. Nothing downloads until you confirm.
+
+- **Typing:** German, Spanish, French, Italian, Norwegian Bokmål and Portuguese. Choose the matching keyboard layout to use a dictionary.
+- **Voice:** start with **Whisper Tiny**. Whisper Small takes priority if enabled. Parakeet is for English only.
+- **Writing:** Qwen needs about 6 GB of RAM. Review its suggestions before use.
+
+**Upgrading from 0.2.3 or 0.2.4?** Your settings stay. Install any previously bundled language or voice packs you want to keep using. Existing compatible imports stay on device.
+
 ## Privacy
 
-Kern has no network permissions. The app you type into still receives your text.
+Android grants internet access to the whole app, including the keyboard. Kern contacts GitHub only for a batch you approve. GitHub sees your IP address and requested files. Typing and voice processing stay on device. The app you type into still receives your text.
+
+Use **App permissions** to turn Network off on GrapheneOS after downloading. For offline import, transfer a [verified pack](https://github.com/0x-sudo/Kern/releases/tag/packs-v1) to Downloads. Select that one pack, then **Review → Import**. Kern checks each file against a SHA-256 hash in the app.
 
 On **GrapheneOS**, you can keep Network and Sensors off. Secure Paste can block clipboard previews. Use the receiving app’s **Paste** action if needed.
 

@@ -1,10 +1,9 @@
 package ly.anoma.hex.speech
 
-import android.content.ContentResolver
 import android.content.Context
-import android.net.Uri
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import ly.anoma.hex.BuildConfig
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -20,19 +19,33 @@ internal interface OfflineScreen
 /** Catalog pins ship in the signed app. A picker URI supplies bytes, never a catalog or a destination. */
 internal class ModelStore internal constructor(
     private val name: String,
-    private val size: Long,
+    val size: Long,
     private val hash: String,
     val sourceName: String,
     private val magic: String,
 ) {
     companion object {
+        val tiny = ModelStore("whisper-tiny", 32_152_673, "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+            "ggml-tiny-q5_1.bin", "lmgg")
         val small = ModelStore("whisper-small", 190_085_487, "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
             "ggml-small-q5_1.bin", "lmgg")
         val english = ModelStore("parakeet-tdt_ctc-110m", 135_373_280, "7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296",
             "parakeet-tdt_ctc-110m-Q8_0.gguf", "GGUF")
 
-        // Only the platform's on-device storage and Downloads roots, even if another provider ignores LOCAL_ONLY.
-        private val localDocuments = setOf("com.android.externalstorage.documents", "com.android.providers.downloads.documents")
+        val whisperPacks = listOf(small, tiny)
+        val hasBundledVoice = BuildConfig.BUILD_TYPE != "offline"
+
+        /** Fast permission gate. Checks the active private files by name and length, without reading their contents. */
+        fun hasVoice(context: Context): Boolean = hasBundledVoice ||
+            hasVoiceIn(context.noBackupFilesDir, SpeechPreferences(context).fastEnglish)
+        internal fun hasVoiceIn(dir: File, fasterEnglish: Boolean = true): Boolean =
+            whisperPacks.any { it.installedIn(dir) != null } || (fasterEnglish && english.installedIn(dir) != null)
+
+        /** The recorder worker checks that this dictation has a verified, compatible model before opening the mic. */
+        fun hasVerifiedVoice(context: Context, engine: Engine): Boolean =
+            hasBundledVoice || (engine == Engine.English && english.verified(context) != null) ||
+                whisperPacks.any { it.verified(context) != null }
+
     }
 
     enum class State { Available, Ready, Inactive }
@@ -97,10 +110,8 @@ internal class ModelStore internal constructor(
         }
     }
 
-    fun importFrom(context: Context, uri: Uri): Problem? {
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT || uri.authority !in localDocuments) return Problem.LocalFile
-        return importIn(context.noBackupFilesDir, { context.contentResolver.openInputStream(uri) }) { checkPhrase(context, it) }
-    }
+    fun importStream(context: Context, open: () -> InputStream?): Problem? =
+        importIn(context.noBackupFilesDir, open) { checkPhrase(context, it) }
 
     internal fun importIn(dir: File, open: () -> InputStream?, check: (File) -> Boolean): Problem? = operation(dir) {
         if (inactive(dir).exists()) return@operation Problem.Busy
@@ -128,7 +139,7 @@ internal class ModelStore internal constructor(
 
     private fun checkPhrase(context: Context, candidate: File): Boolean {
         val pcm = packTestSamples(context) ?: return false
-        return SpeechModel.checkPack(context, candidate, this == english, pcm)?.phraseMatched == true
+        return SpeechModel.checkPack(context, candidate, this == english, pcm, small = this == small)?.phraseMatched == true
     }
 
     internal fun restoreIn(dir: File, check: (File) -> Boolean) = operation(dir) {

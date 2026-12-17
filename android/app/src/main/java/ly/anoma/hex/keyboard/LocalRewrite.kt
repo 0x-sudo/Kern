@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.StatFs
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.util.concurrent.atomic.AtomicBoolean
@@ -46,7 +47,13 @@ internal object LocalRewrite {
             memory.availMem - memory.threshold >= FREE_RAM_RESERVE
     }
 
-    fun ready(context: Context): Boolean = installed(context) && memoryAllowsRewrite(context)
+    fun enabled(context: Context) = context.getSharedPreferences("rewrite", Context.MODE_PRIVATE).getBoolean("enabled", true)
+
+    fun enable(context: Context, value: Boolean) {
+        context.getSharedPreferences("rewrite", Context.MODE_PRIVATE).edit().putBoolean("enabled", value).apply()
+    }
+
+    fun ready(context: Context): Boolean = installed(context) && enabled(context) && memoryAllowsRewrite(context)
 
     suspend fun run(context: Context, instruction: String, text: String): String? {
         if (text.isBlank() || text.length > REWRITE_TEXT_LIMIT ||
@@ -82,7 +89,10 @@ internal object LocalRewrite {
         }
     }
 
-    internal suspend fun install(context: Context, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+    internal suspend fun install(context: Context, uri: Uri): Boolean =
+        install(context) { context.contentResolver.openInputStream(uri) }
+
+    internal suspend fun install(context: Context, open: () -> InputStream?): Boolean = withContext(Dispatchers.IO) {
         worker.withLock {
             val destination = model(context)
             val directory = context.noBackupFilesDir
@@ -90,9 +100,9 @@ internal object LocalRewrite {
             try {
                 Files.deleteIfExists(staged.toPath())
                 if (StatFs(directory.path).availableBytes < REWRITE_PACK_SIZE) return@withLock false
-                val valid = context.contentResolver.openInputStream(uri)?.use { input ->
+                val valid = open()?.use { input ->
                     staged.outputStream().use { output ->
-                        copyVerifiedRewritePack(input, output) { ensureActive() }.also {
+                        copyVerifiedPack(input, output) { ensureActive() }.also {
                             if (it) output.fd.sync()
                         }
                     }
@@ -101,6 +111,7 @@ internal object LocalRewrite {
                 ensureActive()
                 Files.move(staged.toPath(), destination.toPath(), StandardCopyOption.ATOMIC_MOVE,
                     StandardCopyOption.REPLACE_EXISTING)
+                enable(context, true)
                 true
             } catch (_: IOException) {
                 false

@@ -156,6 +156,7 @@ class QuickDictationActivity : ComponentActivity(), OfflineScreen {
     private fun begin() {
         window.decorView.removeCallbacks(autoClose)
         note = null; copied = false; micNeedsSettings = false
+        if (!ly.anoma.hex.speech.ModelStore.hasVoice(this)) { note = ly.anoma.hex.speech.NO_VOICE_NOTE; return }
         val granted = checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
         when {
             granted -> {

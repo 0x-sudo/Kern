@@ -30,6 +30,7 @@ internal object ExtraWords {
     )
 
     @Volatile private var state = State()
+    @Volatile private var secondaryLoad: Any? = null
     private var started = false
     private var configured = false
     private val worker by lazy {
@@ -43,6 +44,10 @@ internal object ExtraWords {
         if (started) return
         started = true
         val app = context.applicationContext
+        if (configured) {
+            loadSecondary(app)
+            return
+        }
         worker.execute {
             val stored = settings(app)
             synchronized(this) {
@@ -80,29 +85,59 @@ internal object ExtraWords {
             PrivateSwipeIndex(names(prefs, "$profile.names"), names(prefs, "$profile.blocked"))
         }
         state = State(settings, secondary, Romanized.aliases(settings.transliteration), paths)
-        val language = settings.secondary
         if (!changed) return
+        secondaryLoad = null
         clearContext()
-        if (language.isEmpty() || (secondary != null && !settings.contextRerank)) return
+        if (started) loadSecondary(context)
+    }
+
+    @Synchronized fun dictionaryPackChanged(context: Context, language: String?): Boolean {
+        val selected = state.settings.secondary
+        if (selected.isEmpty() || selected == "en" || selected == "pl" ||
+            (language != null && language != selected)) return false
+        dropSecondary()
+        if (started) loadSecondary(context.applicationContext)
+        return true
+    }
+
+    @Synchronized fun release() {
+        started = false
+        dropSecondary()
+    }
+
+    private fun dropSecondary() {
+        secondaryLoad = null
+        state = state.copy(secondary = null)
+        clearContext()
+    }
+
+    private fun loadSecondary(context: Context) {
+        val settings = state.settings
+        val language = settings.secondary
+        val existing = state.secondary
+        if (language.isEmpty() || secondaryLoad != null ||
+            (existing != null && (!settings.contextRerank || existing.contextModel != null || existing.polish != null))) return
+        val ticket = Any()
+        secondaryLoad = ticket
         worker.execute {
-            fun stillSelected() = state.settings.secondary == language && state.settings.contextRerank == settings.contextRerank
-            if (!stillSelected()) return@execute
+            if (secondaryLoad !== ticket) return@execute
             val index = try {
                 val assets = context.assets
                 if (language == "pl") {
                     val polish = assets.open(PolishWords.ASSET).bufferedReader().use { PolishWords(it.readLines()) }
                     Secondary(polish = polish)
                 } else {
-                    val model = TypingModel.asset(assets, language)
+                    val model = TypingModel.installed(context, language) ?: return@execute
+                    if (secondaryLoad !== ticket) return@execute
                     val words = existing?.words ?: run {
                         // Suggestions can fall back without context. Suppress restricted phrase endings in every context.
-                        val excluded = assets.open("typing/never-suggest.tsv").bufferedReader().useLines { lines ->
+                        val excluded = assets.open(TypingModel.NEVER_SUGGEST).bufferedReader().useLines { lines ->
                             lines.filterNot { it.startsWith('#') }.mapNotNull {
                                 val phrase = it.substringAfterLast('\t')
                                 if (' ' in phrase) phrase.substringAfterLast(' ') else null
                             }.toSet()
                         }
-                        SecondaryWords(model.secondaryWords(8192, excluded))
+                        SecondaryWords(model.secondaryWords(8192, excluded) { secondaryLoad !== ticket })
                     }
                     Secondary(words, model.takeIf { settings.contextRerank })
                 }
@@ -112,7 +147,7 @@ internal object ExtraWords {
                 null
             }
             synchronized(this) {
-                if (index != null && stillSelected()) state = state.copy(secondary = index)
+                if (index != null && secondaryLoad === ticket) state = state.copy(secondary = index)
             }
         }
     }
