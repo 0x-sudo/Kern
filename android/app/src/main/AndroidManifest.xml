@@ -63,7 +63,7 @@
              lab off Android offers no Hex tile. The sheet is Hex's own (not exported), in a task of its own so it opens
              over the app in front rather than bringing Hex forward, and kept out of Recents. -->
         <service android:name=".QuickDictationTile" android:exported="true" android:enabled="false"
-            android:label="@string/quick_tile" android:icon="@drawable/hex_mark"
+            android:label="@string/quick_tile" android:icon="@drawable/kern_mark"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
             <intent-filter>
                 <action android:name="android.service.quicksettings.action.QS_TILE" />

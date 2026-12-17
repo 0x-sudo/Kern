@@ -30,7 +30,7 @@ internal fun StudioBanner(open: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.ic_keyboard), null, Modifier.size(25.dp))
                 Text(stringResource(R.string.studio), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Profiles, layouts, gestures and private data", style = MaterialTheme.typography.bodyMedium)
+                Text("Profiles, layouts and privacy", style = MaterialTheme.typography.bodyMedium)
             }
             Surface(shape = RoundedCornerShape(50), color = colors.tertiaryContainer, contentColor = colors.onTertiaryContainer) {
                 Text("›", Modifier.clearAndSetSemantics {}.padding(horizontal = 15.dp, vertical = 4.dp),
@@ -44,7 +44,7 @@ private data class Section(val name: String, val hint: String, val tags: String 
 
 private const val REACH = "Reach and gestures"
 private const val APPEARANCE = "Appearance"
-private val reach = Section(REACH, "Adjust fit, selection and thumb reach", "one hand split floating trackpad cursor space drag motor")
+private val reach = Section(REACH, "One-handed mode, split keys and cursor control", "one hand split floating trackpad cursor space drag motor")
 private val appearance = Section(APPEARANCE, "Colors, key shapes, labels and vibration", "dark theme high contrast bigger keys font size haptics oled")
 
 @Composable

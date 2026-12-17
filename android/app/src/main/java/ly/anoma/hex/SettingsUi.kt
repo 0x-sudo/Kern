@@ -96,7 +96,7 @@ internal fun SettingsHeading(text: String, mod: Modifier = Modifier) {
 internal fun SettingsMark() {
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.primaryContainer, contentColor = colors.onPrimaryContainer, shape = RoundedCornerShape(16.dp)) {
-        Icon(painterResource(R.drawable.hex_mark), null, Modifier.padding(10.dp).size(22.dp))
+        Icon(painterResource(R.drawable.kern_mark), null, Modifier.padding(10.dp).size(22.dp))
     }
 }
 
