@@ -2,7 +2,9 @@
 
 An Android keyboard with offline typing and on-device dictation.
 
-**[Download the latest signed APK](https://github.com/0x-sudo/Kern/releases/latest/download/Kern.apk)** · Android 12+ · ARM64
+**[Stable APK](https://github.com/0x-sudo/Kern/releases/latest/download/Kern.apk)** · [Nightly APK](https://github.com/0x-sudo/Kern/releases/download/nightly/Kern.apk) · Android 12+ · ARM64
+
+Choose **Stable** for daily use. [Nightly](https://github.com/0x-sudo/Kern/releases/tag/nightly) replaces Stable on your device.
 
 ## Set up
 
@@ -30,7 +32,7 @@ Typing works without internet or microphone access. No account needed.
 ## Languages & voice
 
 - **[v0.2.3](https://github.com/0x-sudo/Kern/releases/tag/v0.2.3):** Dictionaries and Whisper Tiny are included.
-- **Development build:** Open **Languages & models** to import [verified packs](https://github.com/0x-sudo/Kern/releases/tag/packs-v1) or approve downloads.
+- **Nightly:** Open **Languages & models** to import [verified packs](https://github.com/0x-sudo/Kern/releases/tag/packs-v1) or approve downloads.
 
 On GrapheneOS, you can turn Network off after downloading.
 

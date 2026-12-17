@@ -31,7 +31,13 @@ Review conflicts, especially keyboard hit areas, permissions, learning and clipb
 
 ## Publish a signed APK
 
-[The APK workflow](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) tests pushes and pull requests to `main` that change the app, build files, shared sounds, test fixtures or the workflow itself. README and screenshot edits alone skip the build. Manual runs and release tags still work. `Kern-unsigned` is a temporary build artifact. Install the signed `Kern.apk` from [Releases](https://github.com/0x-sudo/Kern/releases).
+[The APK workflow](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) runs for app, build, sound, fixture and workflow changes. README and screenshot edits alone skip the build.
+
+- **[Nightly](https://github.com/0x-sudo/Kern/releases/tag/nightly):** Successful pushes and manual builds on `main` refresh one signed prerelease. Only the `nightly` tag moves. Older reruns cannot replace a newer Nightly.
+- **[Stable](https://github.com/0x-sudo/Kern/releases/latest):** Only a version tag publishes a stable APK.
+- **Pull requests and other manual runs:** Build only. The unsigned artifact expires after 7 days.
+
+Both channels use the same package and signing key. Switching back to an older version may require uninstalling Kern, which deletes local data.
 
 ### One-time setup
 
@@ -44,7 +50,7 @@ Add two [repository secrets for Actions](https://github.com/0x-sudo/Kern/setting
 
 The key alias is `private`. The key and keystore use the same password. The workflow checks the original certificate fingerprint to keep Android upgrades working. Keep an offline backup of the key. Limit write access and protect `main` and `v*` tags. Anyone who can change workflows can put repository secrets at risk.
 
-### Cut a release
+### Cut a stable release
 
 1. For each update, increase the offline version code and change `versionName` in `android/app/build.gradle.kts`. Keep `ly.anoma.hex.offline`.
 2. Check the green build on `main`. Test upgrades, typing with microphone access denied, and Shield.
@@ -56,4 +62,4 @@ git tag v0.2.3 origin/main
 git push origin refs/tags/v0.2.3
 ```
 
-The tag triggers a fresh build. A separate runner checks the commit belongs to `main` and verifies the unsigned APK hash. It signs the APK, checks its certificate and alignment, then publishes `Kern.apk` and `SHA256SUMS`. If secrets are missing, add them and rerun the failed job. Never move a published tag.
+The tag triggers a fresh build. A separate runner checks the commit belongs to `main` and verifies the unsigned APK hash. It signs the APK, checks its certificate and alignment, then publishes `Kern.apk` and `SHA256SUMS`. If secrets are missing, add them and rerun the failed job. Never move a published version tag.
