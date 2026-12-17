@@ -89,13 +89,18 @@ class HexRecognitionService : RecognitionService() {
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED ->
                 callback.send { it.error(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) }
             else -> {
+                // An external request must never fall back to recording under our own identity.
+                val audio = try {
+                    val caller = requireNotNull(callback.callingAttributionSource)
+                    createContext(ContextParams.Builder().setNextAttributionSource(caller).build())
+                } catch (_: RuntimeException) {
+                    callback.send { it.error(SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) }
+                    return
+                }
                 listener = callback
                 ready = false
                 ended = false
                 val asked = intent?.getLongExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 0L) ?: 0L
-                val audio = runCatching {
-                    createContext(ContextParams.Builder().setNextAttributionSource(callback.callingAttributionSource).build())
-                }.getOrNull()
                 capture.start(speech.options(null), end = SpeechEnd(SpeechRecognizerLab.quietMs(asked), SpeechRecognizerLab.WAIT_MS),
                     audio = audio)
             }

@@ -1,8 +1,9 @@
 # Fails the build if a native library imports a call that starts, replaces or traces a process, or loads a shared
 # object, or exports anything but JNI entry points.
 execute_process(COMMAND "${NM}" -D --undefined-only "${LIB}" OUTPUT_VARIABLE imports COMMAND_ERROR_IS_FATAL ANY)
-foreach(name fork execlp execve prctl dlopen system)
-    if(imports MATCHES " U ${name}(@|\n)")
+foreach(name fork vfork execl execle execlp execv execve execvp execvpe fexecve
+             posix_spawn posix_spawnp popen system prctl ptrace dlopen android_dlopen_ext)
+    if(imports MATCHES " [Uw] ${name}(@|\n|$)")
         message(FATAL_ERROR "${LIB} imports ${name}")
     endif()
 endforeach()
