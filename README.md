@@ -6,6 +6,12 @@ Android 12+ · ARM64 · No account · No internet permission
 
 [![Kern APK build](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml/badge.svg?branch=main)](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) · **[Download Kern.apk from Releases](https://github.com/0x-sudo/Kern/releases)**
 
+<p align="center">
+  <a href=".github/assets/kern/keyboard-dark.png"><img src=".github/assets/kern/keyboard-dark.png" width="32%" alt="Dark keyboard with Google Sans Flex and word suggestions"></a>
+  <a href=".github/assets/kern/right-hand.png"><img src=".github/assets/kern/right-hand.png" width="32%" alt="Light keyboard shifted to the right for one-handed typing"></a>
+  <a href=".github/assets/kern/iris.png"><img src=".github/assets/kern/iris.png" width="32%" alt="Iris palette preview with purple keys and a contrast check"></a>
+</p>
+
 ## Why Hex?
 
 [Hex](https://github.com/anomalyco/hex) already handles the hard parts of typing. It supports swipe typing, uses where you tap to fix typos, and turns speech into text on your phone. We chose it so we could keep those features and focus on privacy, comfort and control.
