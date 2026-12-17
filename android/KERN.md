@@ -25,8 +25,31 @@ git merge upstream/dev
 
 Review conflicts, especially keyboard hit areas, permissions, learning and clipboard access. Run the build above. Test typing without microphone access, password fields, light and dark mode, and upgrading from the last signed APK. Merge the tested branch into `main` with its upstream history intact.
 
-## Release
+## Publish a signed APK
 
-- Keep package `ly.anoma.hex.offline` and the same certificate. Increase the offline version code.
-- Confirm the APK has no network permissions, no debugger and no backup. Check 16 KiB alignment and verify the signature with Android build tools.
-- Keep secrets, test data and signed artifacts out of Git. Share the APK and SHA-256 together.
+[The APK workflow](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) tests and builds on pushes to `main`, pull requests to `main` and manual runs. `Kern-unsigned` is a temporary build artifact. Install the signed `Kern.apk` from [Releases](https://github.com/0x-sudo/Kern/releases).
+
+### One-time setup
+
+Add two [repository secrets for Actions](https://github.com/0x-sudo/Kern/settings/secrets/actions):
+
+| Name | Value |
+| --- | --- |
+| `KERN_KEYSTORE_BASE64` | The existing PKCS#12 keystore encoded as one line of Base64. |
+| `KERN_KEYSTORE_PASSWORD` | Its password, without a trailing newline. |
+
+The key alias is `private`. The key and keystore use the same password. The workflow checks the original certificate fingerprint to keep Android upgrades working. Keep an offline backup of the key. Limit write access and protect `main` and `v*` tags. Anyone who can change workflows can put repository secrets at risk.
+
+### Cut a release
+
+1. For each update, increase the offline version code and change `versionName` in `android/app/build.gradle.kts`. Keep `ly.anoma.hex.offline`.
+2. Check the green build on `main`. Test upgrades, typing with microphone access denied, and Shield.
+3. Tag the tested commit. Use `v` plus `versionName`, without the `-kern` suffix. Example for `0.2.3-kern`:
+
+```sh
+git fetch origin main
+git tag v0.2.3 origin/main
+git push origin refs/tags/v0.2.3
+```
+
+The tag triggers a fresh build. A separate runner checks the commit belongs to `main` and verifies the unsigned APK hash. It signs the APK, checks its certificate and alignment, then publishes `Kern.apk` and `SHA256SUMS`. If secrets are missing, add them and rerun the failed job. Never move a published tag.
