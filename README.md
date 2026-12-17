@@ -7,9 +7,12 @@ Android 12+ · ARM64 · No account · No internet permission
 [![Kern APK build](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml/badge.svg?branch=main)](https://github.com/0x-sudo/Kern/actions/workflows/kern-apk.yml) · **[Download Kern.apk from Releases](https://github.com/0x-sudo/Kern/releases)**
 
 <p align="center">
-  <a href=".github/assets/kern/right-hand.png"><img src=".github/assets/kern/one-handed.png" width="480" alt="Kern in right-handed mode, with word suggestions and buttons for full width and left-handed typing"></a>
-  <br>
-  <em>Switch hands or return to full width without leaving the keyboard.</em>
+  <a href=".github/assets/kern/lagoon.png"><img src=".github/assets/kern/lagoon.png" width="48%" alt="Lagoon with suggestions for dream"></a>
+  <a href=".github/assets/kern/iris.png"><img src=".github/assets/kern/iris.png" width="48%" alt="Iris suggesting moonlight"></a>
+</p>
+<p align="center">
+  <a href=".github/assets/kern/fern.png"><img src=".github/assets/kern/fern.png" width="48%" alt="Fern with pill-shaped keys"></a>
+  <a href=".github/assets/kern/apricot.png"><img src=".github/assets/kern/apricot.png" width="48%" alt="Apricot suggesting warmth"></a>
 </p>
 
 ## Why Hex?
