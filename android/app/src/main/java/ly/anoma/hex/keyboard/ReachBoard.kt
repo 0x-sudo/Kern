@@ -1,7 +1,7 @@
 package ly.anoma.hex.keyboard
 
 import android.content.SharedPreferences
-import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
@@ -19,7 +19,7 @@ internal class ReachBoard(
     private val rows: LinearLayout,
     private val bottom: KeyRowLayout,
     landscape: Boolean,
-    private val ink: Int,
+    private val paints: KeyPaints,
     private val settle: () -> Unit,
     private val geometryChanged: () -> Unit,
 ) {
@@ -56,7 +56,9 @@ internal class ReachBoard(
         isAllCaps = false
         isFocusable = true
         textSize = 13f
-        setTextColor(ink)
+        paints.studio.type(this, 550)
+        background = InsetDrawable(toolbarFace(context, paints.modifier, paints.primary, dp(16).toFloat()), dp(3))
+        setTextColor(toolbarInk(paints.modifierInk, paints.onPrimary))
         setPadding(dp(4), 0, dp(4), 0)
         includeFontPadding = false
         maxLines = 2
@@ -90,9 +92,6 @@ internal class ReachBoard(
     init { bindHandle() }
 
     fun attach() {
-        val background = (plane.parent as? View)?.background as? ColorDrawable
-        val labelColor = background?.let { studioInk(it.color) } ?: ink
-        for (button in controls) button.setTextColor(labelColor)
         prefs.store.registerOnSharedPreferenceChangeListener(changed)
         refresh()
     }

@@ -110,7 +110,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private var pendingAccents: Runnable? = null
     private val rows = LinearLayout(context)
     private val bottom = KeyRowLayout(context, 10f, side, gap, insetTop, insetBottom + bottomExtra)
-    private val reachBoard = ReachBoard(this, rows, bottom, landscape, quiet, ::flushRollover) {
+    private val reachBoard = ReachBoard(this, rows, bottom, landscape, caps.paints, ::flushRollover) {
         cancelGestures()
         current?.takeIf { it.pad == null }?.let(::layBottom)
     }

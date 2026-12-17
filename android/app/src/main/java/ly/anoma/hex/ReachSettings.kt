@@ -43,8 +43,7 @@ internal fun ReachSettings() {
         prefs.store.registerOnSharedPreferenceChangeListener(listener)
         onDispose { prefs.store.unregisterOnSharedPreferenceChangeListener(listener) }
     }
-    Text("Keyboard reach and gestures", style = MaterialTheme.typography.titleMedium)
-    Text("Choose a layout for each screen orientation.")
+    Text("Choose a layout for portrait and landscape.")
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(!landscape, { landscape = false }, label = { Text("Portrait") })
         FilterChip(landscape, { landscape = true }, label = { Text("Landscape") })
