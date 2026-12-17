@@ -1,0 +1,58 @@
+name: Kern data packs
+on:
+  push:
+    tags: ['packs-v[0-9]+']
+permissions:
+  contents: read
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build dictionaries and verify pinned models
+        run: |
+          set -euo pipefail
+          bash android/scripts/dictionary-packs.sh packs
+          zip -qrj packs/licenses.zip android/app/src/main/assets/licenses/*
+          cd packs
+          fetch() {
+            curl -fLsS --retry 3 --max-time 360 --proto '=https' --proto-redir '=https' \
+              -o "${1##*/}" "https://huggingface.co/$1"
+            echo "$2  ${1##*/}" | sha256sum -c -
+          }
+          fetch ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-tiny-q5_1.bin 818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7
+          fetch ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small-q5_1.bin ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb
+          fetch handy-computer/parakeet-tdt_ctc-110m-gguf/resolve/1c3f0d5378fdd358905cc410a93ed9e64f52d170/parakeet-tdt_ctc-110m-Q8_0.gguf 7dd44c74a331d788a4e5f8b16913b3feb29ced22cf5613aad0e0f6cd30516296
+          fetch Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+          sha256sum *.zip *.gguf *.bin > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-packs
+          path: packs/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+  publish:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-packs
+      - name: Publish data only, keep the app release current
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [[ $status == identical || $status == ahead ]]
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" *.zip *.gguf *.bin SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease --latest=false \
+            --title "Kern optional data · $GITHUB_REF_NAME" \
+            --notes 'Data files for Kern → Languages & models. No APK. Install in Kern or import the matching file from local storage. See licenses.zip for all credits and licenses, including dictionary sources, Whisper (OpenAI, MIT), Parakeet (NVIDIA, CC BY 4.0, quantized by transcribe.cpp) and Qwen2.5 (Qwen, Apache 2.0).'
