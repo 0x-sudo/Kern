@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="long_dictation">Long-form dictation</string>
-    <string name="long_dictation_detail">Dictate in the keyboard or on Home for up to %1$d minutes. Hex transcribes at pauses and puts in the text once you stop.</string>
+    <string name="long_dictation_detail">Dictate in the keyboard or on Home for up to %1$d minutes. Kern transcribes at pauses and puts in the text once you stop.</string>
     <string name="long_dictation_limit">Stopped at %1$d minutes</string>
     <string name="long_dictation_busy">Still transcribing. Try again in a moment.</string>
     <string name="long_dictation_behind">Stopped early: transcription couldn’t keep up.</string>

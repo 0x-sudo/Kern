@@ -38,19 +38,20 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
     fun fill() {
         val profile = Profiles.active
         val items = ClipboardHistory.items(context)
+        if (holding != null && items.none { it.text == holding }) holding = null
         if (items.isEmpty()) {
             body.addView(text(s(R.string.keyboard_clipboard_empty), 14f, 450, R.color.quiet).apply {
                 gravity = Gravity.CENTER; setPadding(dp(16f), dp(28f), dp(16f), dp(28f))
             }, LinearLayout.LayoutParams(-1, -2))
             return
         }
-        header(items.count { !it.pinned })
+        header(profile, items.count { !it.pinned })
         items.forEach { tile(profile, it) }
         body.addView(View(context), LinearLayout.LayoutParams(-1, dp(KeyboardMetrics.GAP)))
     }
 
     /** The line above the tiles: how to use them, and Clear at its end; while Clear asks, its question instead. */
-    private fun header(unpinned: Int) {
+    private fun header(profile: String, unpinned: Int) {
         val line = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(40f); setPadding(dp(16f), 0, dp(4f), 0)
         }
@@ -59,7 +60,11 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
                 13f, 500, R.color.ink).apply { maxLines = 2 }, LinearLayout.LayoutParams(0, -2, 1f))
             line.addView(action(R.string.keyboard_clipboard_cancel) { clearing = false; redraw() })
             line.addView(action(R.string.keyboard_clipboard_clear) {
-                ClipboardHistory.clearUnpinned(context); clearing = false; redraw()
+                if (profile == Profiles.active && ClipboardHistory.items(context).any { !it.pinned }) {
+                    ClipboardHistory.clearUnpinned(context)
+                }
+                clearing = false
+                redraw()
             })
         } else {
             line.addView(text(s(R.string.keyboard_clipboard_hint), 13f, 450, R.color.quiet).apply { maxLines = 2 },
@@ -72,7 +77,14 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
     private fun tile(profile: String, item: CopiedText) {
         val held = item.text == holding
         val confirming = held && pinning == (profile to item)
+        fun current() = profile == Profiles.active && item in ClipboardHistory.items(context)
+        fun delete() {
+            if (current()) ClipboardHistory.delete(context, item.text, profile)
+            holding = null
+            redraw()
+        }
         fun pinOrAsk() {
+            if (!current()) { redraw(); return }
             if (item.pinned) {
                 ClipboardHistory.pin(context, profile, item, on = false)
                 holding = null
@@ -91,15 +103,18 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(12f), dp(10f), dp(12f), dp(10f)); minimumHeight = dp(44f)
             isFocusable = true; contentDescription = item.text +
                 if (item.pinned) ", " + s(R.string.keyboard_clipboard_pinned) else ""
-            setOnClickListener { holding = null; clearing = false; paste(item.text) }
-            setOnLongClickListener { holding = if (held) null else item.text; clearing = false; redraw(); true }
+            setOnClickListener {
+                holding = null; clearing = false
+                if (current()) paste(item.text) else redraw()
+            }
+            setOnLongClickListener { holding = if (held || !current()) null else item.text; clearing = false; redraw(); true }
             // TalkBack's actions in place of the hold.
             if (!confirming) ViewCompat.addAccessibilityAction(this,
                 s(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin)) { _, _ ->
                 pinOrAsk(); true
             }
             ViewCompat.addAccessibilityAction(this, s(R.string.keyboard_clipboard_delete)) { _, _ ->
-                ClipboardHistory.delete(context, item.text, profile); holding = null; redraw(); true
+                delete(); true
             }
         }
         face.addView(text(ClipboardRules.preview(item.text), 15f, 450, R.color.ink).apply {
@@ -127,9 +142,7 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
                 }
             } else {
                 add(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin, ::pinOrAsk)
-                add(R.string.keyboard_clipboard_delete) {
-                    ClipboardHistory.delete(context, item.text, profile); holding = null; redraw()
-                }
+                add(R.string.keyboard_clipboard_delete, ::delete)
             }
             add(R.string.keyboard_clipboard_cancel) { holding = null; redraw() }
             tile.addView(actions, LinearLayout.LayoutParams(-1, -2))

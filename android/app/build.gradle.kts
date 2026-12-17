@@ -107,7 +107,6 @@ android {
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
         // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
-        buildConfigField("boolean", "VOICE", "true")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild.cmake {
             arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
@@ -142,18 +141,13 @@ android {
             signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
-        // Both local APKs are signed after their manifests are checked, outside Gradle.
-        for (variant in listOf("offline", "text")) {
-            create(variant) {
-                initWith(getByName("release"))
-                signingConfig = null
-                applicationIdSuffix = if (variant == "text") ".typing" else ".offline"
-                versionNameSuffix = "-private"
-                matchingFallbacks += "release"
-                buildConfigField("String", "FEEDBACK_KEY", "\"\"")
-                buildConfigField("boolean", "VOICE", (variant != "text").toString())
-                sourceSets.getByName(variant).java.srcDir("src/play/java")
-            }
+        // Kern keeps the original private signing identity. Sign only after verifying the unsigned APK.
+        create("offline") {
+            initWith(getByName("release"))
+            signingConfig = null
+            applicationIdSuffix = ".offline"
+            versionNameSuffix = "-kern"
+            matchingFallbacks += "release"
         }
         // Hex Preview: the release build as an APK outside Google Play, beside the Play app, with its own updater
         // (src/preview). Play builds get src/play's empty one: Google Play forbids an app updating itself.
@@ -168,6 +162,7 @@ android {
     }
     sourceSets["debug"].java.srcDir("src/play/java")
     sourceSets["release"].java.srcDir("src/play/java")
+    sourceSets["offline"].java.srcDir("src/play/java")
     // Labs › Diagnostics' speed-test clip ships only where the page does.
     sourceSets["debug"].assets.srcDir("src/diagnostics/assets")
     sourceSets["preview"].assets.srcDir("src/diagnostics/assets")
@@ -191,8 +186,8 @@ android {
 }
 
 androidComponents {
-    onVariants(selector().withBuildType("text")) { variant ->
-        variant.packaging.jniLibs.excludes.addAll("**/libhexspeech.so", "**/libhexenglish.so")
+    onVariants(selector().withBuildType("offline")) { variant ->
+        variant.outputs.forEach { it.versionCode.set(7) }
     }
     onVariants(selector().withBuildType("preview")) { variant ->
         val name = "${android.defaultConfig.versionName}-preview.$previewBuild"
@@ -234,7 +229,7 @@ tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictati
 // Every native library the APK ships, Hex's own and AndroidX's prebuilt ones, gets the check Hex's get when they are built
 // (src/main/cpp/check-imports.cmake): no call that starts, replaces or traces a process or loads a shared object, and
 // nothing exported but JNI entry points.
-tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview|Offline|Text)NativeLibs")) }.configureEach {
+tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview|Offline)NativeLibs")) }.configureEach {
     val script = file("src/main/cpp/check-imports.cmake")
     val cmake = android.sdkDirectory.resolve("cmake/3.22.1/bin/cmake")
     val nm = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles().orEmpty().map { it.resolve("bin/llvm-nm") }

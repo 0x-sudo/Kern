@@ -1,14 +1,14 @@
 <resources>
     <!-- The keyboard's own strings (German), apart from the app's. -->
-    <string name="keyboard_hint_hold">Halte Hex zum Sprechen</string>
+    <string name="keyboard_hint_hold">Halte Kern zum Sprechen</string>
     <string name="keyboard_hint_password">In Passwortfeldern ist das Diktat aus</string>
-    <string name="keyboard_hint_microphone">Erlaube Hex das Mikrofon</string>
-    <string name="keyboard_hint_hardware">Tippe auf Hex oder drück Strg+Leertaste zum Diktieren</string>
+    <string name="keyboard_hint_microphone">Erlaube Kern das Mikrofon</string>
+    <string name="keyboard_hint_hardware">Tippe auf Kern oder drück Strg+Leertaste zum Diktieren</string>
     <string name="voice_only_hint">Sag, was du tippen möchtest</string>
     <string name="voice_only_listening">Hört zu…</string>
     <string name="voice_only_unavailable">Hier kann kein Diktat starten</string>
     <string name="voice_only_back">Zurück zu deiner Tastatur</string>
-    <string name="voice_bar_hint">Tippe auf Hex zum Sprechen</string>
+    <string name="voice_bar_hint">Tippe auf Kern zum Sprechen</string>
     <string name="voice_bar_show_keyboard">Tastatur anzeigen</string>
     <string name="voice_bar_kept">Diktat wartet. Zeig die Tastatur, um es einzufügen</string>
     <string name="keyboard_note_microphone">Mikrofon nicht verfügbar. Versuch es noch einmal.</string>
@@ -26,7 +26,7 @@
     <string name="keyboard_undo_dictation">Diktat rückgängig machen</string>
     <string name="keyboard_kept">Diktat einfügen</string>
     <string name="keyboard_kept_discard">Diktat verwerfen</string>
-    <string name="keyboard_pane">Hex-Tastatur, %1$s</string>
+    <string name="keyboard_pane">Kern-Tastatur, %1$s</string>
     <string name="keyboard_shift_on">Umschalttaste aktiviert</string>
     <string name="keyboard_caps_lock_on">Feststelltaste aktiviert</string>
     <string name="keyboard_more_characters">Weitere Zeichen anzeigen</string>
@@ -38,8 +38,8 @@
     <string name="keyboard_keep">%1$s behalten</string>
     <string name="keyboard_suggest">%1$s vorschlagen</string>
     <string name="keyboard_suggest_emoji">Emoji %1$s vorschlagen</string>
-    <string name="keyboard_menu">Hex-Menü</string>
-    <string name="keyboard_menu_open">Hex-Menü</string>
+    <string name="keyboard_menu">Kern-Menü</string>
+    <string name="keyboard_menu_open">Kern-Menü</string>
     <string name="keyboard_menu_done">Fertig</string>
     <string name="keyboard_numbers">Zahlen und Symbole</string>
     <string name="keyboard_letters">Buchstaben</string>
@@ -53,7 +53,7 @@
     <string name="keyboard_tools_show">Tastaturwerkzeuge anzeigen</string>
     <string name="keyboard_tools_hide">Vorschläge anzeigen</string>
     <string name="keyboard_next">Nächste Tastatur</string>
-    <string name="keyboard_hex">Hex-Diktat</string>
+    <string name="keyboard_hex">Kern-Diktat</string>
     <string name="keyboard_space">Leertaste</string>
     <string name="keyboard_period">Punkt</string>
     <string name="keyboard_comma">Komma</string>

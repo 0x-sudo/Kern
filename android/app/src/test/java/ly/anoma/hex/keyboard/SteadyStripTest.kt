@@ -28,6 +28,18 @@ class SteadyStripTest {
         // "gonn": the model now ranks "gonna" first, which on its own would take the middle.
         val next = strip.arrange("gonn", listOf(typed("gonn"), word("gonna"), word("gonne")))
         assertEquals(listOf("gonn", "gonne", "gonna"), texts(next))
+        assertEquals(2, highlightedSuggestion(next))
+    }
+
+    @Test fun theFixWinsAndPredictionHighlightsFollowModelOrder() {
+        val strip = SteadyStrip()
+        val early = strip.arrange("gon", listOf(word("gonna"), word("gone")), typed("gon"), early = true)
+        assertEquals(2, highlightedSuggestion(early))
+        val late = strip.arrange("gon", listOf(typed("gon"), fix("going"), word("gonna")))
+        assertEquals(1, highlightedSuggestion(late))
+        val predictions = Suggestion.place(listOf(Suggestion("the", Kind.Next), Suggestion("you", Kind.Next)))
+        assertEquals(1, highlightedSuggestion(predictions))
+        assertEquals(-1, highlightedSuggestion(Suggestion.place(listOf(typed("gon"), Suggestion("😀", Kind.Emoji)))))
     }
 
     @Test fun anotherWordStartsAfresh() {

@@ -10,39 +10,47 @@ class JustCopiedTest {
     private val now = 10 * JustCopied.FRESH_MS
     private val second = 1000L
     private fun copied(text: String, ago: Long, pinned: Boolean = false) = CopiedText(text, now - ago, pinned)
+    private fun fresh(items: List<CopiedText>, offered: Long = 0) =
+        JustCopied.fresh(items, now, offered, currentCopyAt = items.maxOfOrNull { it.copiedAt })
 
     @Test fun theNewestCopyFromTheLastTwoMinutesIsOffered() {
         val items = listOf(copied("older", 60 * second), copied("newest", 30 * second))
-        assertEquals("newest", JustCopied.fresh(items, now, offered = 0)?.text)
+        assertEquals("newest", fresh(items)?.text)
     }
 
     @Test fun aCopyTwoMinutesOldIsNotOffered() {
-        assertNull(JustCopied.fresh(listOf(copied("old", JustCopied.FRESH_MS)), now, offered = 0))
-        assertEquals("new", JustCopied.fresh(listOf(copied("new", JustCopied.FRESH_MS - 1)), now, offered = 0)?.text)
+        assertNull(fresh(listOf(copied("old", JustCopied.FRESH_MS))))
+        assertEquals("new", fresh(listOf(copied("new", JustCopied.FRESH_MS - 1)))?.text)
     }
 
     @Test fun onlyTheNewestCopyCountsEvenWhenAnOlderOneIsPinned() {
         // The kept list puts pinned texts first; the newest copy is what was just copied.
         val items = listOf(copied("pinned", 10 * second, pinned = true), copied("just now", 5 * second))
-        assertEquals("just now", JustCopied.fresh(items, now, offered = 0)?.text)
+        assertEquals("just now", fresh(items)?.text)
         // An older copy never stands in for one already offered.
-        assertNull(JustCopied.fresh(items, now, offered = now - 5 * second))
+        assertNull(fresh(items, offered = now - 5 * second))
     }
 
     @Test fun aCopyTappedOrDismissedIsNeverOfferedAgainButTheNextCopyIs() {
         val first = copied("link", 30 * second)
-        assertNull(JustCopied.fresh(listOf(first), now, offered = first.copiedAt))
+        assertNull(fresh(listOf(first), offered = first.copiedAt))
         val next = copied("code", 10 * second)
-        assertEquals("code", JustCopied.fresh(listOf(next, first), now, offered = first.copiedAt)?.text)
+        assertEquals("code", fresh(listOf(next, first), offered = first.copiedAt)?.text)
     }
 
     @Test fun nothingIsOfferedWhenNothingIsKept() {
         // Hex's own copies (dictations) never join the kept texts, so with only those copied there is nothing.
-        assertNull(JustCopied.fresh(emptyList(), now, offered = 0))
+        assertNull(fresh(emptyList()))
     }
 
     @Test fun aCopyDatedAfterNowByAClockSetBackIsNotOffered() {
-        assertNull(JustCopied.fresh(listOf(CopiedText("later", now + second)), now, offered = 0))
+        assertNull(fresh(listOf(CopiedText("later", now + second))))
+    }
+
+    @Test fun anUnavailableOrReplacedClipDoesNotOfferKeptText() {
+        val kept = copied("older copy", second)
+        assertNull(JustCopied.fresh(listOf(kept), now, offered = 0, currentCopyAt = null))
+        assertNull(JustCopied.fresh(listOf(kept), now, offered = 0, currentCopyAt = now))
     }
 
     @Test fun theChipShowsTheFirstLine() {

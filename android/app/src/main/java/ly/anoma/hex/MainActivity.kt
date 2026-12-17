@@ -15,6 +15,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
@@ -38,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import ly.anoma.hex.keyboard.speechNote
 import ly.anoma.hex.speech.*
@@ -111,9 +111,10 @@ class MainActivity : ComponentActivity() {
         for (name in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS))
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
         refresh()
-        if (BuildConfig.VOICE) { ModelStore.small.refresh(this); ModelStore.english.refresh(this) }
+        ModelStore.small.refresh(this)
+        ModelStore.english.refresh(this)
         setContent {
-            HexTheme {
+            ExpressiveSettingsTheme {
                 BackHandler(page == 2) { go(1) }
                 BackHandler(page == 1) { go(3) }
                 if (page == 3) HexSettings(setup, speech, typing,
@@ -153,7 +154,6 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askForMic() {
-        if (!BuildConfig.VOICE) return
         if (setup.micNeedsSettings) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)))
         else {
             prefs.edit().putBoolean("asked", true).apply()
@@ -163,7 +163,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume(); refresh()
         // Labs › Pick the English model for this phone acts here, on a Hex screen, never from the keyboard.
-        if (BuildConfig.VOICE) ModelChoiceStore(this).opened()
+        ModelChoiceStore(this).opened()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -198,19 +198,19 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
     val colors = MaterialTheme.colorScheme
     var text by remember(page) { mutableStateOf("") }
     val keyboard = LocalSoftwareKeyboardController.current
-    Surface(Modifier.fillMaxSize()) {
+    Surface(Modifier.fillMaxSize(), color = colors.background, contentColor = colors.onBackground) {
         Box(Modifier.safeDrawingPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().fillMaxHeight().padding(horizontal = 24.dp)) {
                 Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (page == 2) IconButton(onClick = { go(1) }) {
-                        Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(22.dp))
-                    } else {
-                        Icon(painterResource(R.drawable.hex_mark), null, Modifier.size(24.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                    if (page == 2) SettingsBackButton { go(1) } else {
+                        SettingsMark()
+                        Spacer(Modifier.width(10.dp))
+                        Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold)
                     }
                 }
-                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                val scroll = key(page) { rememberScrollState() }
+                Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll).padding(bottom = 12.dp)) {
                     if (page == 2) Practice(text, { text = it }, setup, choose)
                     else {
                         // Moves on by itself once the last step is done here, as iPhone Hex's setup does
@@ -220,23 +220,22 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                             if (setup.ready && !wasReady) { delay(800); go(2) }
                             wasReady = setup.ready
                         }
-                        Spacer(Modifier.height(20.dp))
+                        Spacer(Modifier.height(16.dp))
                         OnDevice()
-                        Spacer(Modifier.height(14.dp))
-                        Heading("Type on your terms.")
-                        Detail(if (BuildConfig.VOICE) "Start with the keyboard. Voice is optional and runs on this device. Enable it later by tapping Dictate."
-                            else "This edition has no microphone or internet permission.")
+                        Spacer(Modifier.height(16.dp))
+                        SettingsHeading("Type on your terms.")
+                        Detail("Start with the keyboard. Voice is optional and runs on this device. Enable it later by tapping Dictate.")
                         Spacer(Modifier.height(24.dp))
-                        Column(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 16.dp)) {
+                        Card {
                             SetupRow(stringResource(R.string.setup_keyboard), stringResource(when {
                                 setup.chosen -> R.string.setup_keyboard_chosen
                                 setup.enabled -> R.string.setup_keyboard_enabled
                                 else -> R.string.setup_keyboard_off
-                            }), setup.chosen)
-                            HorizontalDivider(color = colors.outline)
-                            SetupRow("Private by design", "No internet permission or account", true)
-                            if (BuildConfig.VOICE) SetupRow(stringResource(R.string.setup_language), languageNote(language), false)
+                            }), R.drawable.ic_keyboard, ready = setup.chosen)
+                            Rule()
+                            SetupRow("Private by design", "No internet permission or account", R.drawable.ic_lock, ready = true)
+                            Rule()
+                            SetupRow(stringResource(R.string.setup_language), languageNote(language), R.drawable.ic_mic)
                         }
                         // Said before Android's own warning, which every keyboard gets, so it isn't a surprise.
                         if (setup.next == Next.Keyboard) Detail(stringResource(R.string.setup_keyboard_warning))
@@ -258,8 +257,9 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
                                 Next.Try -> go(2)
                             }
                         }
-                    }, shape = RoundedCornerShape(14.dp), modifier = Modifier.fillMaxWidth().height(52.dp)) {
-                        Text(stringResource(if (page == 2) R.string.setup_done else next.label), style = MaterialTheme.typography.titleMedium)
+                    }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                        Text(stringResource(if (page == 2) R.string.setup_done else next.label),
+                            style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     }
                 }
                 Spacer(Modifier.height(16.dp))
@@ -272,14 +272,14 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -
 private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choose: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     Spacer(Modifier.height(16.dp))
-    Heading("Try your keyboard")
-    Detail("Open the Hex menu for profiles, layers, editing tools and shortcuts.")
+    SettingsHeading(stringResource(R.string.setup_try_title))
+    Detail("Open the Kern menu for profiles, layers, editing tools and shortcuts.")
     Spacer(Modifier.height(20.dp))
     val focus = remember { FocusRequester() }
     OutlinedTextField(value = text, onValueChange = change,
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
         placeholder = { Text("Type here") }, minLines = 2, maxLines = 4,
-        shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(
+        shape = RoundedCornerShape(24.dp), keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.None))
     val windowFocused = LocalWindowInfo.current.isWindowFocused
     LaunchedEffect(windowFocused) {
@@ -288,34 +288,39 @@ private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choos
     if (!setup.chosen) TextButton(onClick = choose) { Text(stringResource(R.string.setup_choose_hex)) }
 }
 
-@Composable private fun Heading(text: String) = Text(text, fontSize = 34.sp, lineHeight = 39.sp,
-    letterSpacing = (-1).sp, fontWeight = FontWeight.SemiBold)
-
 @Composable private fun Detail(text: String) {
     Spacer(Modifier.height(10.dp))
     Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
 }
 
 @Composable
-private fun SetupRow(title: String, note: String, ready: Boolean) {
-    Row(Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, fontWeight = FontWeight.Medium)
-            Text(note, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+private fun SetupRow(title: String, note: String, icon: Int, ready: Boolean = false) {
+    val colors = MaterialTheme.colorScheme
+    val fill by animateColorAsState(if (ready) colors.tertiaryContainer else colors.primaryContainer, label = "Setup status")
+    val ink by animateColorAsState(if (ready) colors.onTertiaryContainer else colors.onPrimaryContainer, label = "Setup icon")
+    Row(Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).background(fill, RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+            Icon(painterResource(if (ready) R.drawable.ic_check else icon), null, Modifier.size(21.dp), tint = ink)
         }
-        if (ready) Text(stringResource(R.string.setup_ready), color = MaterialTheme.colorScheme.onSurfaceVariant,
-            style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(note, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+            if (ready) Text(stringResource(R.string.setup_ready), color = colors.onSurfaceVariant,
+                style = MaterialTheme.typography.labelMedium)
+        }
     }
 }
 
 /** "100% on device", as the welcome page had it. */
 @Composable private fun OnDevice() {
-    Row(Modifier.height(28.dp).background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(50))
-        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(13.dp))
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.background(colors.tertiaryContainer, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(R.drawable.ic_lock), null, Modifier.size(15.dp), tint = colors.onTertiaryContainer)
         Spacer(Modifier.width(6.dp))
-        Text(stringResource(R.string.setup_on_device), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        Text(stringResource(R.string.setup_on_device), color = colors.onTertiaryContainer,
+            style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -342,7 +347,7 @@ class VoicePermissionActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         if (savedInstanceState != null) return
         val settings = getSharedPreferences("setup", MODE_PRIVATE)
-        if (!BuildConfig.VOICE || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             finish()
         } else if (settings.getBoolean("asked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))

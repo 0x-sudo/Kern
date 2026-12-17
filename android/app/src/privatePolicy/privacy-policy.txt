@@ -1,9 +1,9 @@
-Hex Private · Local Android keyboard
+Kern · Local Android keyboard
 
 This independent build has no internet permission. No account, telemetry, feedback upload or in-app updater. The app you type in receives what you insert. Its privacy policy still applies.
 
 Voice
-The voice edition asks for microphone access when you choose dictation. Local models process audio on this device. Optional speech services return text to other apps if you enable them. A Quick Settings dictation copies its result to the Android clipboard. Hex Typing has no microphone permission.
+Typing works without microphone access. Dictation asks for permission and processes audio on this device. Hiding the microphone key hides the shortcut only. You can revoke access in Android settings. Optional speech services return text to other apps if you enable them. Quick Settings dictation copies its result to the Android clipboard.
 
 Your data
 Settings, learned corrections, dictionary entries, templates and optional clipboard history can include personal information. Keep learning and clipboard history off if you do not want them stored. Android backup and device transfer are excluded. Private mode relies in part on apps correctly identifying sensitive fields.

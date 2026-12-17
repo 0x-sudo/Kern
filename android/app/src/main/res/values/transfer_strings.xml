@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="transfer_intro">Move selected Hex settings between Android devices. Files are password-protected. They never include audio, clipboard content, device identifiers, or executable files.</string>
+    <string name="transfer_intro">Move selected Kern settings between Android devices. Files are password-protected. They never include audio, clipboard content, device identifiers, or executable files.</string>
     <string name="transfer_open">Open a backup or pack</string>
     <string name="transfer_export">Save encrypted file</string>
     <string name="transfer_pack">Keyboard pack only</string>
@@ -18,7 +18,7 @@
     <string name="transfer_personal_note">Custom vocabulary, dictation word replacements, pronunciation cards and signature. Personal app rules are excluded.</string>
     <string name="transfer_password">File password</string>
     <string name="transfer_confirm_password">Confirm file password</string>
-    <string name="transfer_password_help">Use a unique passphrase of at least %1$d characters. Hex cannot recover it.</string>
+    <string name="transfer_password_help">Use a unique passphrase of at least %1$d characters. Kern cannot recover it.</string>
     <string name="transfer_mismatch">The passwords do not match.</string>
     <string name="transfer_unlock">Unlock and preview</string>
     <string name="transfer_preview">Review changes before restoring. Switch off any change you want to skip. Changes to personal lists replace the whole list.</string>

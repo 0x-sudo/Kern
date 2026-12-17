@@ -1,12 +1,13 @@
 package ly.anoma.hex.keyboard
 
 import android.content.ClipData
-import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Context
 import android.os.PersistableBundle
 import android.util.AtomicFile
 import ly.anoma.hex.PrivateDataProfiles
 import ly.anoma.hex.Profiles
+import ly.anoma.hex.typing.TypingPreferences
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -204,7 +205,8 @@ internal object ClipboardHistory {
         PrivateDataProfiles.mapNotNull { ClipboardRules.nextExpiry(inspect(context, it, now), now) }.minOrNull()
 
     @Synchronized fun items(context: Context, now: Long = System.currentTimeMillis()): List<CopiedText> =
-        if (Profiles.shielded) emptyList() else inspect(context, Profiles.active, now)
+        if (Profiles.shielded || !TypingPreferences(context).clipboardHistory) emptyList()
+        else inspect(context, Profiles.active, now)
 
     @Synchronized fun inspect(context: Context, profile: String, now: Long = System.currentTimeMillis()): List<CopiedText> {
         val all = snapshot(context, profile)
@@ -226,44 +228,36 @@ internal object ClipboardHistory {
         purge(context)
     }
 
-    /** The primary clip changed, or the keyboard opened on one it may have missed. The clip itself is asked for only
-     * once its description allows keeping it. */
-    @Synchronized fun copied(context: Context, description: ClipDescription?, clip: () -> ClipData?,
-                             secureField: Boolean, noLearning: Boolean) {
-        if (description == null || Profiles.shielded) return
+    /** Called only by the active editor's opt-in listener. Never replay a clip from before that capture window. */
+    @Synchronized fun copied(context: Context, clipboard: ClipboardManager) {
+        if (Profiles.shielded || !TypingPreferences(context).clipboardHistory) return
         val profile = Profiles.active
         if (capturingProfile != profile) profileChanged()
+        val description = clipboard.readableDescription() ?: return
         val at = description.timestamp
         val now = System.currentTimeMillis()
         if (at <= captureFloor || now - at !in 0 until ClipboardRules.LIFETIME_MS) return
-        val items = inspect(context, profile, now)
+        if (!description.canPreviewText() || ClipboardRules.own { description.extras?.getBoolean(it) == true }) return
         val snapshot = snapshot(context, profile)
         if (at <= snapshot.seen) return
-        val extras = description.extras
-        val isText = description.hasMimeType("text/*")
-        val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
-        val own = ClipboardRules.own { extras?.getBoolean(it) == true }
+        val clip = clipboard.matchingTextClip(description) ?: return
+        if (ClipboardRules.own { clip.description.extras?.getBoolean(it) == true }) return
         // The first item's own text only: coerceToText would open a content: address.
-        val text = if (ClipboardRules.keeps("-", isText, sensitive, own, secureField, noLearning))
-            clip()?.takeIf { copy ->
-                val actual = copy.description
-                copy.itemCount > 0 && actual.timestamp == at && actual.hasMimeType("text/*") &&
-                    !ClipboardRules.sensitive { actual.extras?.getBoolean(it) == true } &&
-                    !ClipboardRules.own { actual.extras?.getBoolean(it) == true }
-            }?.getItemAt(0)?.text?.toString() else null
-        if (Profiles.shielded || profile != Profiles.active) return
-        val next = if (ClipboardRules.keeps(text, isText, sensitive, own, secureField, noLearning))
-            ClipboardRules.add(items, text!!, at) else items
+        val text = clip.getItemAt(0).text?.takeIf { it.length <= ClipboardRules.MAX_LENGTH }?.toString()
+        if (Profiles.shielded || profile != Profiles.active || !TypingPreferences(context).clipboardHistory) return
+        val items = ClipboardRules.current(snapshot.items, now)
+        val next = if (ClipboardRules.keeps(text, isText = true, sensitive = false, own = false,
+                secureField = false, noLearning = false)) ClipboardRules.add(items, text!!, at) else items
         write(context, profile, Snapshot(at, next))
-        if (items != next) changed?.invoke()
+        if (snapshot.items != next) changed?.invoke()
     }
 
     /** Labs › Keyboard › Offer what I just copied: the newest copy already tapped, dismissed or typed past, in memory
      * only (a copy is offered for 2 minutes, so a restarted process at most offers it once more). */
     /** The copy the strip may offer now ([JustCopied.fresh]). */
-    @Synchronized fun fresh(context: Context, now: Long = System.currentTimeMillis()): CopiedText? {
-        val profile = Profiles.active
-        return if (Profiles.shielded) null else JustCopied.fresh(inspect(context, profile, now), now, offered[profile] ?: 0)
+    @Synchronized fun fresh(context: Context, currentCopyAt: Long, now: Long = System.currentTimeMillis()): CopiedText? {
+        if (currentCopyAt <= captureFloor) return null
+        return JustCopied.fresh(items(context, now), now, offered[Profiles.active] ?: 0, currentCopyAt)
     }
     /** The copy made at [copiedAt] was tapped, dismissed or typed past: it is never offered again. */
     @Synchronized fun offered(copiedAt: Long) {
@@ -273,7 +267,7 @@ internal object ClipboardHistory {
 
     /** The confirmation applies to the exact clip and profile displayed, even if a copy arrived meanwhile. */
     @Synchronized fun pin(context: Context, profile: String, item: CopiedText, on: Boolean) {
-        if (Profiles.shielded || Profiles.active != profile) return
+        if (Profiles.shielded || Profiles.active != profile || !TypingPreferences(context).clipboardHistory) return
         val current = inspect(context, profile)
         val next = ClipboardRules.pin(current, item, on)
         if (next != current) update(context, profile, next)

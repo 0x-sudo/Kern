@@ -28,10 +28,10 @@
     <string name="practice_discard">Exit and discard</string>
     <string name="practice_trial_ended">Trial ended. Its calibration was discarded. The practice board measures touch accuracy; it does not test the live keyboard’s autocorrect.</string>
     <string name="practice_settings">Change the Adaptive touch setting</string>
-    <string name="practice_enabled">Adaptive touch is on. Hex uses its own learning; the practice calibration was discarded.</string>
+    <string name="practice_enabled">Adaptive touch is on. Kern uses its own learning; the practice calibration was discarded.</string>
     <string name="practice_disabled">Adaptive touch is off. Existing keyboard learning has been kept.</string>
-    <string name="practice_enable">Turn on Adaptive touch in Hex?</string>
-    <string name="practice_disable">Turn off Adaptive touch in Hex?</string>
+    <string name="practice_enable">Turn on Adaptive touch in Kern?</string>
+    <string name="practice_disable">Turn off Adaptive touch in Kern?</string>
     <string name="practice_setting_note">This changes the Adaptive touch switch in Labs. It does not copy practice data or reset keyboard learning.</string>
     <string name="practice_turn_on">Turn on</string>
     <string name="practice_turn_off">Turn off</string>

@@ -13,7 +13,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
-import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.R
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -204,7 +203,7 @@ internal class MicCapture(
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
         if (!canStart) return
-        val long = BuildConfig.VOICE && end == null &&
+        val long = end == null &&
             (place == DictationPlace.Keyboard || place == DictationPlace.Home) && context.longDictation
         if (long && !longSlots.reserve()) {
             publish(current(), context.getString(R.string.long_dictation_busy))

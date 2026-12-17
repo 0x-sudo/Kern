@@ -54,7 +54,7 @@ internal fun PrivateDataSettings() {
     var profile by remember { mutableStateOf(Profiles.active) }
     var choosing by remember { mutableStateOf(false) }
     Card {
-        Entry("Private data", "Review or erase data kept on this device. Choose the Hex profile to inspect.", value = profile,
+        Entry("Private data", "Review or erase data kept on this device. Choose the Kern profile to inspect.", value = profile,
             action = { choosing = !choosing })
         if (choosing) for (name in PrivateDataProfiles) {
             Rule()
@@ -106,13 +106,13 @@ private fun ProfileData(context: Context, profile: String) {
     DataCategory("Pinned emoji", "Kept until erased or replaced by newer pins.", pins.map { emoji ->
         DataItem(emoji) { RecentEmoji.deletePin(context, profile, emoji) }
     }) { RecentEmoji.clearPins(context, profile) }
-    DataCategory("Session shelf", "Items you added. Clears on screen off or when Hex exits.", shelf.map { text ->
+    DataCategory("Session shelf", "Items you added. Clears on screen off or when Kern exits.", shelf.map { text ->
         DataItem(text) { Shelf.delete(profile, text) }
     }) { Shelf.clear(profile) }
     DataCategory("Clipboard history", "Recent text lasts one hour. Pins stay until erased.", clips.map { clip ->
         DataItem(clip.text, if (clip.pinned) "Pinned" else null) { ClipboardHistory.delete(context, clip.text, profile) }
     }) { ClipboardHistory.clearProfile(context, profile) }
-    DataCategory("Rejected corrections", "Kept until erased. Hex stores fingerprints, not the original words.",
+    DataCategory("Rejected corrections", "Kept until erased. Kern stores fingerprints, not the original words.",
         rejected.entries.map { (key, count) ->
             DataItem(key.substringAfter('.'), "$count recorded") { typing.edit().remove(key).apply() }
         }) { eraseRejections(typing, profile) }

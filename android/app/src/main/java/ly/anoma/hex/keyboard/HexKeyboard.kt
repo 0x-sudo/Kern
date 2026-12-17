@@ -100,19 +100,19 @@ class HexKeyboard : InputMethodService() {
     }
     /** The bar's mode, asked only while the lab is on: with it off the system query never runs. */
     private fun voiceOnly(subtype: InputMethodSubtype? = null) =
-        BuildConfig.VOICE && feedback.voiceOnly && VoiceOnly.shows(true, subtype?.mode ?: subtypeMode())
+        feedback.voiceOnly && VoiceOnly.shows(true, subtype?.mode ?: subtypeMode())
     /** Labs › Keyboard › Voice bar from the Hex menu: the menu's Voice only collapsed the keys for this showing. */
     private var collapsed = false
     /** What the input view should be: null for the keys, false for the voice subtype's bar, true for the collapsed bar.
      * The voice subtype's bar wins, and a password field always gets its keys. */
     private fun barKind(subtype: InputMethodSubtype? = null): Boolean? = when {
-        !BuildConfig.VOICE || (inField && engine.secure) -> null
+        inField && engine.secure -> null
         voiceOnly(subtype) -> false
         VoiceOnly.collapses(feedback.voiceBarFromMenu, collapsed, engine.secure) -> true
         else -> null
     }
     /** Whether a new showing starts as the collapsed bar (Labs › Keyboard › Open as the voice bar). */
-    private fun opensCollapsed() = BuildConfig.VOICE && VoiceOnly.opensCollapsed(feedback.voiceBarFromMenu, feedback.voiceBarFirst)
+    private fun opensCollapsed() = VoiceOnly.opensCollapsed(feedback.voiceBarFromMenu, feedback.voiceBarFirst)
     private lateinit var capture: MicCapture
     /** The field dictations are spoken in, so a text only ever goes back into its own. */
     private val field = DictationField()
@@ -168,7 +168,7 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.ARABIC_LAYOUT) engine.configureTyping()
         if (key == TypingPreferences.LOCAL_CURRENCY) engine.localCurrencyChanged()
         if (key == TypingPreferences.EMOJI_SUGGESTIONS) engine.emojiSuggestionsChanged()
-        if (key == TypingPreferences.KEYBOARD_TOOLS) { engine.keyboardToolsChanged(); watchClipboard() }
+        if (key == TypingPreferences.KEYBOARD_TOOLS) engine.keyboardToolsChanged()
         if (key == TypingPreferences.TOOLS_BETWEEN_WORDS) engine.keyboardToolsChanged()
         if (key == TypingPreferences.VOICE_ONLY) modeChanged()
         if (key == TypingPreferences.VOICE_BAR_FROM_MENU || key == TypingPreferences.VOICE_BAR_FIRST) {
@@ -183,57 +183,62 @@ class HexKeyboard : InputMethodService() {
         if (key == TypingPreferences.LETTER_SPACES) engine.letterSpacesChanged()
         if (key == TypingPreferences.SHIFTED_WORDS) engine.shiftedWordsChanged()
         if (key == TypingPreferences.HEX_KEY_LEFT) view?.hexKeySideChanged()
+        if (key == TypingPreferences.VOICE_BUTTON) view?.toolsChanged()
         if (key == TypingPreferences.PROFILE_CORRECTION + selection.profile.name && inField) applyFieldProfile(selection)
         if (key == TypingPreferences.AUTOCORRECT && inField && selection.profile == TypingProfile.Chat) applyFieldProfile(selection)
         if (key == TypingPreferences.CLIPBOARD_HISTORY) {
             if (feedback.clipboardHistory) ClipboardHistory.begin(this) else ClipboardHistory.deleteAll(this)
+            if (!feedback.clipboardHistory) view?.closeMenu()
             watchClipboard()
         }
         if (key == TypingPreferences.OFFER_COPIED || key == TypingPreferences.CLIPBOARD_HISTORY) view?.toolsChanged()
     }
-    // The strip's Paste tool comes and goes with the clipboard (Labs › Keyboard › Keyboard tools): the
-    // listener exists only while the lab is on and the input view is shown.
     private val clipboard by lazy { getSystemService(ClipboardManager::class.java) }
-    @Volatile private var hasClip = false
-    private val clipboardChanged = ClipboardManager.OnPrimaryClipChangedListener {
-        if (watchingClipboard && !engine.secure) {
-            hasClip = clipboard?.hasPrimaryClip() == true
-            engine.clipboardChanged()
-        }
-    }
     private var viewing = false
-    private var watchingClipboard = false
     /** Labs › Keyboard › Hardware keyboard: the view built is the strip without keys (or would be if it were built). */
     private var compactShown = false
     /** The keys Hex took in [onKeyDown], so their lift goes with them. */
     private val taken = HashSet<Int>()
     private fun watchClipboard() {
-        val allowed = viewing && inField && !engine.secure && bar == null
-        val watch = allowed && feedback.keyboardTools
-        if (watch != watchingClipboard) {
-            watchingClipboard = watch
-            hasClip = watch && clipboard?.hasPrimaryClip() == true
-            if (watch) clipboard?.addPrimaryClipChangedListener(clipboardChanged)
-            else clipboard?.removePrimaryClipChangedListener(clipboardChanged)
-            engine.clipboardChanged()
+        if (clipboardHistoryAllowed && !watchingHistory) {
+            ClipboardHistory.profileChanged()
+            watchingHistory = clipboardAccess { clipboard?.addPrimaryClipChangedListener(clipCopied) } != null
+        } else if (!clipboardHistoryAllowed && watchingHistory) {
+            watchingHistory = false
+            clipboardAccess { clipboard?.removePrimaryClipChangedListener(clipCopied) }
         }
-        val history = allowed && feedback.clipboardHistory
-        if (history != watchingHistory) {
-            watchingHistory = history
-            if (history) clipboard?.addPrimaryClipChangedListener(clipCopied)
-            else clipboard?.removePrimaryClipChangedListener(clipCopied)
-        }
+        engine.clipboardChanged()
     }
-    internal fun hasClipboard(): Boolean = inField && !engine.secure && hasClip
+    // A denied clipboard read does not prevent the editor from handling its standard Paste action.
+    internal fun canPasteClipboard(): Boolean = viewing && inField && bar == null && currentInputConnection != null
+    internal fun hasClipboard(): Boolean = canPasteClipboard()
+    internal val clipboardPreviewAllowed get() = viewing && inField && bar == null &&
+        allowsClipboardPreview(fieldTyping.secure, fieldTyping.learns, selection.shielded)
+    internal val clipboardHistoryAllowed get() = feedback.clipboardHistory && clipboardPreviewAllowed
+
+    internal fun freshClipboardCopy(): CopiedText? {
+        if (!clipboardHistoryAllowed) return null
+        val current = clipboard?.readableDescription()?.takeIf { it.canPreviewText() } ?: return null
+        if (ClipboardRules.own { current.extras?.getBoolean(it) == true }) return null
+        return ClipboardHistory.fresh(this, current.timestamp)
+    }
+
+    internal fun pasteJustCopied(item: CopiedText) {
+        if (!feedback.offerCopied || !feedback.keyboardTools || freshClipboardCopy() != item) return
+        ClipboardHistory.offered(item.copiedAt)
+        pasteCopied(item.text)
+    }
 
     internal val previewAllowed get() = !engine.secure
 
     private var inField = false
     private var watchingHistory = false
     private val clipCopied = ClipboardManager.OnPrimaryClipChangedListener {
-        if (watchingHistory && inField && !engine.secure && engine.learnsTyping)
-            ClipboardHistory.copied(this, clipboard.primaryClipDescription, { clipboard.primaryClip },
-                secureField = false, noLearning = false)
+        if (watchingHistory && clipboardHistoryAllowed) {
+            clipboard?.let { ClipboardHistory.copied(this, it) }
+            // Even a rejected or unavailable clip replaces the previous quick-paste preview.
+            if (feedback.offerCopied) view?.toolsChanged()
+        }
     }
     // Expired texts leave the file when they expire, not when someone next looks: a timer for the earliest expiry while
     // this process lives (none while nothing unpinned is kept), and a purge as the keyboard starts and each time it
@@ -265,9 +270,9 @@ class HexKeyboard : InputMethodService() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) registerReceiver(wakeOrClock, filter, RECEIVER_NOT_EXPORTED)
         else registerReceiver(wakeOrClock, filter)
     }
-    /** A text from the Hex menu's Clipboard page goes in as typed; never in a password field. */
+    /** Kept text is available only while clipboard history is allowed in the active editor. */
     internal fun pasteCopied(text: String) {
-        if (!inField || engine.secure) return
+        if (!clipboardHistoryAllowed) return
         if (currentInputConnection?.commitText(text, 1) == true) engine.pasted()
     }
 
@@ -281,7 +286,7 @@ class HexKeyboard : InputMethodService() {
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Keyboard, update = ::showStatus, meter = ::showLevel,
             insert = ::commitSpeech, preview = { view?.draft(if (engine.secure) null else it) })
         // The lab off is the keyboard it always was: never touch the system's subtype list for it.
-        if (BuildConfig.VOICE && feedback.voiceOnly) VoiceOnly.setEnabled(this, true)
+        if (feedback.voiceOnly) VoiceOnly.setEnabled(this, true)
         collapsed = opensCollapsed()
         if (feedback.clipboardHistory) ClipboardHistory.profileChanged()
         ClipboardHistory.changed = { expiry.post(expire) }
@@ -347,7 +352,8 @@ class HexKeyboard : InputMethodService() {
         val kind = barKind()
         if (kind != null) {
             view = null; engine.surface = null
-            return VoiceBarView(this, ::tapVoice, ::cancelVoiceOnly, collapsed = kind).also { bar = it; left = false }
+            return VoiceBarView(this, ::tapVoice, ::cancelVoiceOnly, collapsed = kind,
+                paints = KeyPaints(this, feedback.drawnKeyColor)).also { bar = it; left = false }
         }
         bar = null
         val compact = hardwareStrip()
@@ -355,7 +361,11 @@ class HexKeyboard : InputMethodService() {
         return KeyboardView(this, this, compact).also {
             it.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) = Unit
-                override fun onViewDetachedFromWindow(v: View) { viewing = false; watchClipboard() }
+                override fun onViewDetachedFromWindow(v: View) {
+                    studio.cancelPreview()
+                    viewing = false
+                    watchClipboard()
+                }
             })
             view = it; engine.surface = it
         }
@@ -450,7 +460,7 @@ class HexKeyboard : InputMethodService() {
         view?.toolsChanged()
     }
 
-    private fun canChooseProfile() = inField && !fieldTyping.secure && fieldTyping.learns
+    internal fun canChooseProfile() = inField && !fieldTyping.secure && fieldTyping.learns
     internal fun toggleFieldShield() {
         if (!canChooseProfile()) return
         if (selection.shielded) {
@@ -493,6 +503,7 @@ class HexKeyboard : InputMethodService() {
         fieldTyping = FieldTyping.of(attribute.inputType, attribute.imeOptions)
         if (!sameEditor) {
             fieldGeneration++
+            if (feedback.clipboardHistory) ClipboardHistory.profileChanged()
             ExtraWords.clearContext()
             nextEnglish = null
             manualProfile = null
@@ -636,9 +647,12 @@ class HexKeyboard : InputMethodService() {
         return true
     }
 
-    /** The strip's Paste tool: the editor's own paste, so Hex never reads the clipboard itself. */
-    internal fun pasteClipboard() {
-        if (inField && !engine.secure && currentInputConnection?.performContextMenuAction(android.R.id.paste) == true) engine.pasted()
+    /** User-requested Paste: only ask the editor to perform the standard action. */
+    internal fun pasteClipboard(): Boolean {
+        if (!canPasteClipboard()) return false
+        val dispatched = clipboardAccess { currentInputConnection?.performContextMenuAction(android.R.id.paste) } == true
+        if (dispatched) engine.pasted()
+        return dispatched
     }
     /** The strip's Settings tool: Hex opens on its Keyboard page, not Home. */
     internal fun openKeyboardSettings() = startActivity(Intent(this, MainActivity::class.java)
@@ -662,7 +676,7 @@ class HexKeyboard : InputMethodService() {
     }
     private fun idleHint(): String {
         if (engine.secure && !fieldTyping.secure) return "Shield on · Dictation off"
-        if (!BuildConfig.VOICE && !engine.secure) return "Keyboard tools and profiles"
+        if (!!engine.secure) return "Keyboard tools and profiles"
         return getString(when {
             engine.secure -> R.string.keyboard_hint_password
             checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED -> R.string.keyboard_hint_microphone
@@ -698,7 +712,7 @@ class HexKeyboard : InputMethodService() {
             tap = {}, dismiss = {}))
     }
     internal fun beginSpeech(): Boolean {
-        if (!BuildConfig.VOICE || !inField || voiceEditField != null || engine.secure || currentInputConnection == null || !capture.canStart)
+        if (!inField || voiceEditField != null || engine.secure || currentInputConnection == null || !capture.canStart)
             return false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             startActivity(Intent(this, ly.anoma.hex.VoicePermissionActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

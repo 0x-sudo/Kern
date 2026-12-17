@@ -21,7 +21,7 @@ internal fun ProfileSettings() {
     }
     val (strengths, fieldRules, apps) = settings
     Card {
-        Entry("Profiles", "Use the Hex menu to switch for one field or assign the chosen profile to its app.", value = "")
+        Entry("Profiles", "Use the Kern menu to switch for one field or assign the chosen profile to its app.", value = "")
         Rule()
         Entry("Private", "Shield blocks suggestions, learning, recents, clipboard tools and dictation. Passwords and no-learning fields always use Private.",
             value = "", noteLines = 4)

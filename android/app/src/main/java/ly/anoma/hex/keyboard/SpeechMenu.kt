@@ -1,6 +1,9 @@
 package ly.anoma.hex.keyboard
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.media.AudioManager
 import android.util.TypedValue
 import android.view.Gravity
@@ -9,7 +12,6 @@ import android.widget.ScrollView
 import android.widget.TextView
 import ly.anoma.hex.R
 import ly.anoma.hex.Profiles
-import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.label
 import ly.anoma.hex.speech.DictationLanguage
 import ly.anoma.hex.speech.SpokenCleanup
@@ -19,6 +21,7 @@ import kotlin.math.roundToInt
 
 /** Stays inside the IME window; opening a choice never changes the active editor. */
 internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
+                          private val paints: KeyPaints,
                           private val title: (String) -> Unit, private val close: () -> Unit) : ScrollView(context) {
     private enum class Page(val title: Int) {
         Studio(R.string.studio), Home(R.string.keyboard_menu), Style(R.string.keyboard_menu_style), Language(R.string.keyboard_menu_language),
@@ -42,11 +45,13 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
 
     fun home() = show(Page.Home)
     fun clearPage() {
+        clipboard.holding = null
         body.removeAllViews()
         ime.studio.cancelPreview()
     }
     fun panel(label: String, build: LinearLayout.() -> Unit) {
         page = Page.Studio
+        setBackgroundColor(paints.strip)
         title(label)
         body.removeAllViews()
         scrollTo(0, 0)
@@ -56,7 +61,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     fun option(name: String, value: String = "›", action: () -> Unit) = row(name, value, action)
     fun note(value: CharSequence) {
         body.addView(TextView(context).apply {
-            setTextColor(context.getColor(R.color.ink))
+            setTextColor(paints.stripInk)
             textSize = 15f
             setPadding(dp(16), dp(8), dp(16), dp(8))
             text = value
@@ -79,36 +84,39 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
     /** More characters came from a key, so going back leaves the menu. */
     fun back() { if (page == Page.Home || page == Page.Accents || page == Page.Clipboard && direct) close() else home() }
     fun clipboardPage(direct: Boolean) {
+        if (!ime.clipboardHistoryAllowed) { close(); return }
         this.direct = direct; clipboard.holding = null; clipboard.clearing = false; show(Page.Clipboard)
     }
 
     private fun show(next: Page) {
         // The Clipboard page redraws in place after a hold, Pin or Clear: it keeps its scroll.
         val again = next == Page.Clipboard && page == Page.Clipboard
+        if (page == Page.Clipboard && !again) clipboard.holding = null
         if (page == Page.Studio) ime.studio.cancelPreview()
+        setBackgroundColor(if (next == Page.Clipboard) context.getColor(R.color.keyboard) else paints.strip)
         page = next; title(s(next.title)); body.removeAllViews(); if (!again) scrollTo(0, 0)
         when (next) {
             Page.Studio -> Unit
             Page.Home -> {
                 if (!ime.engine.secure) {
-                    row("Edit and transform", "›") { ime.studio.tools(this) }
-                    row("Layers", "›") { ime.studio.layers(this) }
-                    row("Templates and shelf", "›") { ime.studio.templates(this) }
-                    row("Calculate or convert", "=") { ime.studio.calculate(this) }
+                    pair("Edit and transform", { ime.studio.tools(this) },
+                        "Layers", { ime.studio.layers(this) })
+                    pair("Templates and shelf", { ime.studio.templates(this) },
+                        "Calculate or convert", { ime.studio.calculate(this) })
                 }
-                row("Profile · " + Profiles.active, "›") { ime.studio.profiles(this) }
-                row(if (Profiles.shielded) "Shield on" else "Shield off", "↔") {
-                    close()
-                    Profiles.toggleShield(ime)
-                }
-                if (!ime.engine.secure) row("Accessible keys", "›") { ime.studio.access(this) }
-                row("Keyboard studio", "↗") { close(); ime.studio.openSettings() }
+                if (ime.canChooseProfile()) pair("Profile · " + Profiles.active, { ime.studio.profiles(this) },
+                    if (Profiles.shielded) "Shield on" else "Shield off", { close(); Profiles.toggleShield(ime) },
+                    selected = Profiles.shielded)
+                else note("Shield on · " + Profiles.reason())
+                if (ime.engine.secure) row("Keyboard studio", "↗") { close(); ime.studio.openSettings() }
+                else pair("Accessible keys", { ime.studio.access(this) },
+                    "Keyboard studio", { close(); ime.studio.openSettings() })
                 // Labs › Keyboard › Clipboard history; never in a password field.
-                if (ime.feedback.clipboardHistory && !ime.engine.secure)
+                if (ime.clipboardHistoryAllowed)
                     row(s(R.string.keyboard_menu_clipboard), s(R.string.keyboard_menu_arrow)) { clipboardPage(direct = false) }
-                if (BuildConfig.VOICE) row(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
-                if (BuildConfig.VOICE) row(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
-                if (BuildConfig.VOICE && prefs.translation && prefs.translatable)
+                row(s(R.string.keyboard_menu_style), more(s(prefs.style.label))) { show(Page.Style) }
+                row(s(R.string.keyboard_menu_language), more(prefs.language?.label ?: automatic())) { show(Page.Language) }
+                if (prefs.translation && prefs.translatable)
                     row(s(R.string.keyboard_menu_next_dictation),
                         more(s(if (ime.nextEnglish != false) R.string.keyboard_paste_english else R.string.keyboard_paste_spoken))) {
                         show(Page.NextDictation)
@@ -116,17 +124,17 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
                 row(s(R.string.keyboard_menu_feedback), s(R.string.keyboard_menu_arrow)) { show(Page.Feedback) }
                 // Cleanup repairs English, Spanish, German and Norwegian: another language says so rather
                 // than an On that would never run (SpokenCleanup.supports).
-                if (BuildConfig.VOICE && (prefs.language?.let { listOf(it) } ?: prefs.automaticCandidates).all { SpokenCleanup.supports(it.code) })
+                if ((prefs.language?.let { listOf(it) } ?: prefs.automaticCandidates).all { SpokenCleanup.supports(it.code) })
                     row(s(R.string.keyboard_menu_clean), onOff(prefs.clean)) { prefs.clean = !prefs.clean; home() }
-                else if (BuildConfig.VOICE) row(s(R.string.keyboard_menu_clean), s(R.string.keyboard_menu_clean_unavailable)) {}
-                if (BuildConfig.VOICE) row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
+                else row(s(R.string.keyboard_menu_clean), s(R.string.keyboard_menu_clean_unavailable)) {}
+                row(s(R.string.keyboard_menu_translate), onOff(prefs.translation)) {
                     prefs.translation = !prefs.translation; ime.nextEnglish = null; home()
                 }
                 // Labs › Keyboard › Volume in the Hex menu: Android's own volume panel, as a volume key shows it. The
                 // volume stays as it is until the person moves a slider; the keyboard and its field stay open.
                 if (ime.feedback.volumeInMenu) row(s(R.string.keyboard_menu_volume), "") { close(); showVolumePanel() }
                 // Labs › Keyboard › Voice bar from the Hex menu: the keys collapse into a dictation bar in this field.
-                if (BuildConfig.VOICE && ime.feedback.voiceBarFromMenu && !ime.engine.secure)
+                if (ime.feedback.voiceBarFromMenu && !ime.engine.secure)
                     row(s(R.string.voice_only), "") { close(); ime.collapseKeys() }
                 // The system's own switcher sits in the navigation bar; this reaches the next keyboard without it.
                 row(s(R.string.keyboard_next), "") { close(); ime.nextIme() }
@@ -170,19 +178,57 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             AudioManager.ADJUST_SAME, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI)
     }
 
+    private fun surface(fill: Int, ink: Int, left: Int = 12, right: Int = 12): RippleDrawable {
+        val shape = GradientDrawable().apply {
+            setColor(fill)
+            val l = dp(left).toFloat()
+            val r = dp(right).toFloat()
+            cornerRadii = floatArrayOf(l, l, r, r, r, r, l, l)
+        }
+        val ripple = ColorStateList.valueOf((ink and 0xffffff) or 0x30000000)
+        return RippleDrawable(ripple, shape, null)
+    }
+
+    private fun pair(first: String, openFirst: () -> Unit, second: String, openSecond: () -> Unit,
+                     selected: Boolean = false) {
+        val line = LinearLayout(context).apply {
+            setPadding(dp(5), dp(2), dp(5), dp(2))
+            isBaselineAligned = false
+        }
+        fun add(label: String, left: Boolean, action: () -> Unit) {
+            val active = !left && selected
+            val ink = if (active) paints.onPrimary else paints.ink
+            val fill = if (active) paints.primary else paints.key
+            line.addView(TextView(context).apply {
+                text = label; textSize = 14f; useInter(550); setTextColor(ink)
+                gravity = Gravity.CENTER; minimumHeight = dp(48)
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = if (left) surface(fill, ink, 20, 5) else surface(fill, ink, 5, 20)
+                isSelected = active
+                setOnClickListener { action() }
+            }, LinearLayout.LayoutParams(0, -1, 1f).apply { setMargins(dp(2), 0, dp(2), 0) })
+        }
+        add(first, true, openFirst)
+        add(second, false, openSecond)
+        body.addView(line, LinearLayout.LayoutParams(-1, -2))
+    }
+
     private fun row(label: String, value: String, click: () -> Unit) {
         val line = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), dp(4), dp(16), dp(4))
-            minimumHeight = dp(44); isFocusable = true
+            minimumHeight = dp(48); isFocusable = true
+            background = surface(paints.stripChip, paints.stripInk)
             contentDescription = if (value.isEmpty()) label else label + ", " + value.trimEnd(' ', '›')
             setOnClickListener { click() }
         }
         fun text(s: String, weight: Int, color: Int) = TextView(context).apply {
             text = s; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(weight); includeFontPadding = false
-            setTextColor(context.getColor(color)); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            setTextColor(color); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        line.addView(text(label, 500, R.color.ink), LinearLayout.LayoutParams(0, -2, 1f))
-        line.addView(text(value, 450, R.color.quiet))
-        body.addView(line)
+        line.addView(text(label, 500, paints.stripInk), LinearLayout.LayoutParams(0, -2, 1f))
+        if (value.isNotEmpty()) line.addView(text(value, 450, paints.stripInk).apply {
+            maxWidth = (resources.displayMetrics.widthPixels * .45f).roundToInt()
+        })
+        body.addView(line, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(7), dp(2), dp(7), dp(2)) })
     }
 }

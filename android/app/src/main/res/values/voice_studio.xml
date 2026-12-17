@@ -22,9 +22,9 @@
     <string name="voice_studio_custom_polish">Polish sentences</string>
     <string name="voice_studio_custom_lists">Format notes and lists</string>
     <string name="voice_studio_cards">Pronunciation cards</string>
-    <string name="voice_studio_cards_detail">Teach Hex a spelling, like post gres → PostgreSQL.</string>
-    <string name="voice_studio_heard">What Hex hears</string>
-    <string name="voice_studio_written">What Hex should write</string>
+    <string name="voice_studio_cards_detail">Teach Kern a spelling, like post gres → PostgreSQL.</string>
+    <string name="voice_studio_heard">What Kern hears</string>
+    <string name="voice_studio_written">What Kern should write</string>
     <string name="voice_studio_example">Type a sample transcript</string>
     <string name="voice_studio_preview">Preview</string>
     <string name="voice_studio_add_card">Save pronunciation card</string>
