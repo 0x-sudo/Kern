@@ -257,7 +257,7 @@ private fun DeviceData(context: Context) {
         ImportedWords.clear(context)
     }
     Card {
-        Entry("Android personal dictionary", "Hex can copy entries only when you ask. Use Android settings to inspect or erase the system dictionary.",
+        Entry("Android personal dictionary", "Kern can copy entries only when you ask. Use Android settings to inspect or erase the system dictionary.",
             value = "↗", noteLines = 4, action = {
                 try { context.startActivity(Intent(Settings.ACTION_USER_DICTIONARY_SETTINGS)) }
                 catch (_: ActivityNotFoundException) { }

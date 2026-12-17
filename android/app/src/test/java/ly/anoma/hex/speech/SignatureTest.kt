@@ -14,13 +14,13 @@ import org.junit.Test
 
 class SignatureTest {
     @Test fun theSignatureIsAppendedOnceOnItsOwnLine() {
-        assertEquals("we ship friday\nSent from Hex",
+        assertEquals("we ship friday\nSent from Kern",
             Signature.append("we ship friday", Signature.DEFAULT_TEXT, true))
-        assertEquals("we ship friday\n\nSent from Hex",
+        assertEquals("we ship friday\n\nSent from Kern",
             Signature.append("we ship friday\n", Signature.DEFAULT_TEXT, true))
     }
     @Test fun aSavedSignatureIsTrimmedBeforeItIsAppended() {
-        assertEquals("hi\nSent from Hex", Signature.append("hi", "  Sent from Hex  ", true))
+        assertEquals("hi\nSent from Kern", Signature.append("hi", "  Sent from Kern  ", true))
     }
     @Test fun offAppendsNothing() {
         assertNull(Signature.append("we ship friday", Signature.DEFAULT_TEXT, false))
@@ -34,10 +34,10 @@ class SignatureTest {
         assertNull(Signature.append("we ship friday", "  \n\t ", true))
     }
     @Test fun textThatAlreadyEndsWithTheSignatureIsLeftAlone() {
-        assertNull(Signature.append("we ship friday\nSent from Hex", Signature.DEFAULT_TEXT, true))
-        assertNull(Signature.append("Sent from Hex", Signature.DEFAULT_TEXT, true))
+        assertNull(Signature.append("we ship friday\nSent from Kern", Signature.DEFAULT_TEXT, true))
+        assertNull(Signature.append("Sent from Kern", Signature.DEFAULT_TEXT, true))
         // A trailing space or newline after it still reads as signed.
-        assertNull(Signature.append("we ship friday\nSent from Hex\n", Signature.DEFAULT_TEXT, true))
+        assertNull(Signature.append("we ship friday\nSent from Kern\n", Signature.DEFAULT_TEXT, true))
     }
     @Test fun aSignatureThatEndsALineOfProseIsStillAppended() {
         val signature = "Hex"
@@ -46,14 +46,14 @@ class SignatureTest {
         assertEquals("Hex is the best\nHex", Signature.append("Hex is the best", signature, true))
     }
     @Test fun aSignatureAfterALineBreakIsLeftAlone() {
-        for (text in listOf("we ship friday\nSent from Hex", "we ship friday\n  Sent from Hex",
-            "we ship friday\r\nSent from Hex", "we ship friday\rSent from Hex", "\nSent from Hex")) {
+        for (text in listOf("we ship friday\nSent from Kern", "we ship friday\n  Sent from Kern",
+            "we ship friday\r\nSent from Kern", "we ship friday\rSent from Kern", "\nSent from Kern")) {
             assertNull(text, Signature.append(text, Signature.DEFAULT_TEXT, true))
         }
     }
     @Test fun aSignatureMustBeOneLineOfAtMostTheLimit() {
         assertNull(Signature.textProblem(""))
-        assertNull(Signature.textProblem("Sent from Hex"))
+        assertNull(Signature.textProblem("Sent from Kern"))
         assertEquals(Signature.Problem.Line, Signature.textProblem("two\nlines"))
         assertEquals(Signature.Problem.Line, Signature.textProblem("two\r\nlines"))
         assertNull(Signature.textProblem("x".repeat(Signature.MAX_CHARS)))

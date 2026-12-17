@@ -223,7 +223,7 @@ internal class MicCapture(
             try {
                 record(ticket)
             } catch (_: SecurityException) {
-                recordingFailed(ticket, "Allow the microphone in Hex")
+                recordingFailed(ticket, "Allow the microphone in Kern")
             } catch (_: Exception) {
                 recordingFailed(ticket, "Microphone unavailable. Try again.")
             } finally {

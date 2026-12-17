@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="rewrite_intro">Try an offline rewrite or translation. Check the draft for changes in meaning. Hex does not save this text or replace text in another app from here.</string>
+    <string name="rewrite_intro">Try an offline rewrite or translation. Check the draft for changes in meaning. Kern does not save this text or replace text in another app from here.</string>
     <string name="rewrite_import">Import model</string>
     <string name="rewrite_remove">Remove model</string>
     <string name="rewrite_pack_info">Model details</string>
