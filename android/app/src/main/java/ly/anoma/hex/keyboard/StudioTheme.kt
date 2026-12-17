@@ -2,6 +2,7 @@ package ly.anoma.hex.keyboard
 
 import android.app.WallpaperManager
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
@@ -9,16 +10,17 @@ import android.widget.TextView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import ly.anoma.hex.Profiles
-import ly.anoma.hex.R
 import ly.anoma.hex.useInter
 import org.json.JSONObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
 internal enum class StudioPalette(val label: String) {
-    System("Follow phone"), Wallpaper("Wallpaper"), Oled("OLED"), Custom("Custom"), Contrast("High contrast")
+    System("Follow phone"),
+    Lagoon("Lagoon"), Iris("Iris"), Fern("Fern"), Orchard("Orchard"), Periwinkle("Periwinkle"), Apricot("Apricot"),
+    Wallpaper("Wallpaper"), Oled("OLED"), Custom("Custom"), Contrast("High contrast")
 }
-internal enum class StudioShape { Rounded, Square, Pill }
+internal enum class StudioShape { Grouped, Rounded, Square, Pill }
 internal enum class StudioFont { Inter, System, Monospace, Serif }
 internal enum class StudioColor(val label: String) {
     Background("Keyboard background"), Key("Key fill"), Modifier("Modifier fill"), Pressed("Pressed fill"),
@@ -30,7 +32,7 @@ internal data class StudioStyle(
     val enabled: Boolean = false,
     val palette: StudioPalette = StudioPalette.System,
     val colors: Map<StudioColor, Int> = emptyMap(),
-    val shape: StudioShape = StudioShape.Rounded,
+    val shape: StudioShape = StudioShape.Grouped,
     val radius: Int = 7,
     val border: Int = 0,
     val font: StudioFont = StudioFont.Inter,
@@ -45,7 +47,11 @@ internal data class StudioStyle(
     val intensity: Int = 0,
     val patterns: Map<StudioCue, StudioPulse> = emptyMap(),
 ) {
-    fun radius(default: Float) = if (!enabled) default else when (shape) {
+    val effectiveShape: StudioShape get() = if (enabled) shape else StudioShape.Grouped
+    val effectivePalette: StudioPalette get() = if (enabled) palette else StudioPalette.System
+
+    fun radius(default: Float) = when (effectiveShape) {
+        StudioShape.Grouped -> default
         StudioShape.Rounded -> radius.toFloat()
         StudioShape.Square -> 0f
         StudioShape.Pill -> 100f
@@ -91,7 +97,7 @@ internal data class StudioStyle(
                 colors = StudioColor.entries.mapNotNull { role ->
                     colors?.optString(role.name)?.let(::parseStudioColor)?.let { role to it }
                 }.toMap(),
-                shape = StudioShape.entries.firstOrNull { it.name == data.optString("shape") } ?: StudioShape.Rounded,
+                shape = StudioShape.entries.firstOrNull { it.name == data.optString("shape") } ?: StudioShape.Grouped,
                 radius = data.optInt("radius", 7).coerceIn(0, 24),
                 border = data.optInt("border").coerceIn(0, 3),
                 font = StudioFont.entries.firstOrNull { it.name == data.optString("font") } ?: StudioFont.Inter,
@@ -141,20 +147,6 @@ internal object StudioTheme {
         else prefs.edit().putString(profile, style.encode()).apply()
     }
 
-    fun background(context: Context): Int = background(context, style(context))
-
-    fun background(context: Context, style: StudioStyle, wallpaper: Int? =
-        if (style.enabled && style.palette == StudioPalette.Wallpaper) wallpaperColor(context) else null): Int {
-        val system = context.getColor(R.color.keyboard)
-        if (!style.enabled) return system
-        return when (style.palette) {
-            StudioPalette.Oled, StudioPalette.Contrast -> 0xFF000000.toInt()
-            StudioPalette.Custom -> style.colors[StudioColor.Background] ?: system
-            StudioPalette.Wallpaper -> wallpaper?.let { studioBlend(system, it, .23) } ?: system
-            StudioPalette.System -> system
-        }
-    }
-
     fun wallpaperColor(context: Context): Int? {
         watchWallpaper(context)
         return wallpaper.value
@@ -178,6 +170,8 @@ internal object StudioTheme {
         }, "hex-wallpaper-colors").start()
     }
 }
+
+internal fun Configuration.studioDark() = (uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
 
 internal fun parseStudioColor(text: String): Int? {
     val rgb = text.trim().removePrefix("#")

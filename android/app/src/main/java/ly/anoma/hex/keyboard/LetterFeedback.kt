@@ -73,7 +73,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         bottom = y + h
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = face(paints.popup, 10, true); setPadding(pad, pad, pad, pad)
+            background = face(paints.popup, if (paints.expressive) 17 else 10, true); setPadding(pad, pad, pad, pad)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
@@ -109,7 +109,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
             for (i in line.indices) {
                 val label = cells.getChildAt(i) as TextView
                 val on = holding && r == row && i == index
-                label.background = if (on) face(paints.choice, 7) else null
+                label.background = if (on) face(paints.choice, if (paints.expressive) 14 else 7) else null
                 label.setTextColor(if (on) paints.choiceInk else paints.popupInk)
             }
         }

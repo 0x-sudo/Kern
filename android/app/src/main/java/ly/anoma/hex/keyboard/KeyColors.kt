@@ -8,7 +8,7 @@ import ly.anoma.hex.R
 /** Labs › Keyboard › Key colors: iPhone Hex's key themes (KeyboardTheme.swift), in the same colours so the two apps
  * match. A theme colours the keys only: every keycap, the special keys included, a pressed key, the pop-up and the
  * held key's options, an action field's enter key and the labels. The keyboard's background, the strip, the emoji
- * panel's grid and the Hex menu keep the system's light or dark. Automatic is the keys as they always were. */
+ * panel's grid and the Hex menu keep the system's light or dark. Automatic uses the Expressive default. */
 internal enum class KeyColor(val key: String, val label: Int, val keys: KeyColorSet?) {
     Automatic("automatic", R.string.settings_automatic, null),
     /** Black keys with white labels, on whichever background the phone shows. */
@@ -61,83 +61,107 @@ internal class KeyColorSet(val darkLabels: Boolean = false, keyFill: Int, keyPre
 
 /** One immutable paint snapshot for a mounted keyboard (or the studio preview). */
 internal class KeyPaints(
-    context: Context,
     val color: KeyColor,
-    val studio: StudioStyle = StudioTheme.style(context),
+    val studio: StudioStyle,
+    private val dark: Boolean,
+    private val wallpaper: Int?,
+    resource: (Int) -> Int,
 ) {
+    constructor(context: Context, color: KeyColor, studio: StudioStyle = StudioTheme.style(context)) : this(
+        color, studio, context.resources.configuration.studioDark(),
+        if (studio.effectivePalette == StudioPalette.Wallpaper) StudioTheme.wallpaperColor(context) else null,
+        context::getColor,
+    )
+
     val studioEnabled = studio.enabled
+    val grouped = studio.effectiveShape == StudioShape.Grouped
     val reducedMotion = studioEnabled && studio.reducedMotion
-    private val mode = if (studioEnabled) studio.palette else StudioPalette.System
+    private val mode = studio.effectivePalette
     private val custom = if (mode == StudioPalette.Custom) studio.colors else emptyMap()
     private val set = color.keys.takeIf { mode == StudioPalette.System }
-    private val wallpaper = if (mode == StudioPalette.Wallpaper) StudioTheme.wallpaperColor(context) else null
-    private fun base(rgb: Int, color: Int) = wallpaper?.let { studioBlend(color, it, rgb / 100.0) } ?: color
+    private val palette = if (set == null) expressivePalette(mode, dark, wallpaper) else null
+    val expressive = palette != null
 
-    val background = StudioTheme.background(context, studio, wallpaper)
-    val key = custom[StudioColor.Key] ?: when (mode) {
+    val background = palette?.background ?: custom[StudioColor.Background] ?: when (mode) {
+        StudioPalette.Oled, StudioPalette.Contrast -> Color.BLACK
+        else -> resource(R.color.keyboard)
+    }
+    val key = palette?.key ?: custom[StudioColor.Key] ?: when (mode) {
         StudioPalette.Oled -> 0xFF171717.toInt()
         StudioPalette.Contrast -> Color.BLACK
-        else -> set?.keyFill ?: base(18, context.getColor(R.color.key))
+        else -> set?.keyFill ?: resource(R.color.key)
     }
-    val modifier = custom[StudioColor.Modifier] ?: when (mode) {
+    val modifier = palette?.modifier ?: custom[StudioColor.Modifier] ?: when (mode) {
         StudioPalette.Oled -> 0xFF292929.toInt()
         StudioPalette.Contrast -> 0xFF242424.toInt()
-        else -> set?.keyFill ?: base(21, context.getColor(R.color.modifier))
+        else -> set?.keyFill ?: resource(R.color.modifier)
     }
-    val pressed = custom[StudioColor.Pressed] ?: when (mode) {
+    val pressed = palette?.primary ?: custom[StudioColor.Pressed] ?: when (mode) {
         StudioPalette.Oled, StudioPalette.Contrast -> 0xFF404040.toInt()
-        else -> set?.keyPressedFill ?: base(24, context.getColor(R.color.pressed))
+        else -> set?.keyPressedFill ?: resource(R.color.pressed)
     }
-    val ink = custom[StudioColor.Ink] ?: when (mode) {
+    val ink = palette?.ink ?: custom[StudioColor.Ink] ?: when (mode) {
         StudioPalette.Oled, StudioPalette.Contrast -> Color.WHITE
-        else -> set?.ink ?: context.getColor(R.color.ink)
+        else -> set?.ink ?: resource(R.color.ink)
     }
-    val quiet = custom[StudioColor.Hint] ?: when (mode) {
+    val quiet = palette?.let { studioBlend(ink, key, .16) } ?: custom[StudioColor.Hint] ?: when (mode) {
         StudioPalette.Oled, StudioPalette.Contrast -> 0xFFDEDEDE.toInt()
-        StudioPalette.Custom, StudioPalette.Wallpaper -> ink
-        StudioPalette.System -> set?.quiet ?: context.getColor(R.color.quiet)
+        StudioPalette.System -> set?.quiet ?: resource(R.color.quiet)
+        else -> ink
     }
     val border = custom[StudioColor.Border] ?: when (mode) {
         StudioPalette.Contrast -> 0xFFF5DE69.toInt()
         StudioPalette.Oled -> 0xFF828282.toInt()
         else -> studioBlend(background, studioInk(background), .53)
     }
+    val modifierInk = palette?.modifierInk ?: ink
+    val pressedInk = palette?.onPrimary ?: ink
+    val spaceFill = palette?.spaceFill ?: key
+    val spaceInk = palette?.ink ?: quiet
 
-    val popup = custom[StudioColor.Popup] ?: when (mode) {
+    val popup = palette?.key ?: custom[StudioColor.Popup] ?: when (mode) {
         StudioPalette.Oled -> 0xFF202020.toInt()
         StudioPalette.Contrast -> Color.BLACK
-        else -> set?.bubbleFill ?: base(23, context.getColor(R.color.sheet))
+        else -> set?.bubbleFill ?: resource(R.color.sheet)
     }
-    val popupInk = custom[StudioColor.PopupInk] ?: if (mode == StudioPalette.System) ink else studioInk(popup)
-    val popupRim = if (mode == StudioPalette.System) set?.functionHeldFill ?: context.getColor(R.color.modifier) else border
-    val choice = if (mode == StudioPalette.System) set?.accentSelectFill ?: context.getColor(R.color.ink)
+    val popupInk = palette?.ink ?: custom[StudioColor.PopupInk] ?: if (mode == StudioPalette.System) ink else studioInk(popup)
+    val popupRim = palette?.modifier ?: if (mode == StudioPalette.System) set?.functionHeldFill ?: resource(R.color.modifier) else border
+    val choice = palette?.primary ?: if (mode == StudioPalette.System) set?.accentSelectFill ?: resource(R.color.ink)
         else studioBlend(popup, popupInk, .17)
-    val choiceInk = if (mode == StudioPalette.System) set?.ink ?: context.getColor(R.color.page) else popupInk
+    val choiceInk = palette?.onPrimary ?: if (mode == StudioPalette.System) set?.ink ?: resource(R.color.page) else popupInk
 
     val strip = custom[StudioColor.Strip] ?: when (mode) {
         StudioPalette.Oled -> 0xFF101010.toInt()
         StudioPalette.Contrast -> Color.BLACK
         else -> background
     }
-    val stripInk = custom[StudioColor.StripInk] ?: if (mode == StudioPalette.System) context.getColor(R.color.ink) else studioInk(strip)
-    val stripQuiet = if (mode == StudioPalette.System) context.getColor(R.color.quiet) else stripInk
-    val stripChip = if (mode == StudioPalette.System) context.getColor(R.color.key) else studioBlend(strip, stripInk, .13)
-    val stripPressed = if (mode == StudioPalette.System) context.getColor(R.color.pressed) else studioBlend(strip, stripInk, .18)
-    val stripRule = if (mode == StudioPalette.System) context.getColor(R.color.rule) else studioBlend(strip, stripInk, .35)
+    private val legacySystem = mode == StudioPalette.System && !expressive
+    val stripInk = palette?.ink ?: custom[StudioColor.StripInk] ?: if (legacySystem) resource(R.color.ink) else studioInk(strip)
+    val stripQuiet = if (legacySystem) resource(R.color.quiet) else stripInk
+    val stripChip = palette?.spaceFill ?: if (legacySystem) resource(R.color.key) else studioBlend(strip, stripInk, .13)
+    val stripPressed = if (legacySystem) resource(R.color.pressed) else studioBlend(strip, stripInk, .18)
+    val stripRule = if (legacySystem) resource(R.color.rule) else studioBlend(strip, stripInk, .35)
     val swipeColor = custom[StudioColor.Swipe] ?: when (mode) {
         StudioPalette.Oled, StudioPalette.Contrast -> 0xFFF5DE69.toInt()
-        StudioPalette.Wallpaper -> wallpaper?.takeIf { studioContrast(it, key) >= 3 } ?: ink
-        else -> null
+        else -> palette?.let { p ->
+            p.primary.takeIf { minOf(studioContrast(it, key), studioContrast(it, modifier), studioContrast(it, background)) >= 3 } ?: ink
+        }
     }
     val disabled = studioBlend(key, background, .42)
     val disabledInk = studioBlend(studioInk(disabled), disabled, .32)
 
-    private val actionFill = set?.actionFill ?: if (mode != StudioPalette.System) 0xFF174D90.toInt() else null
-    fun action(editorAction: Int): Int? = actionFill?.takeIf { isAction(editorAction) }
-    val actionPressed = set?.actionPressedFill ?: if (actionFill != null) 0xFF143D70.toInt() else pressed
+    private val actionFill = palette?.primary ?: set?.actionFill ?: if (mode != StudioPalette.System) 0xFF174D90.toInt() else null
+    fun action(editorAction: Int): Int? = actionFill?.takeIf { expressive || isAction(editorAction) }
+    val actionPressed = palette?.accent ?: set?.actionPressedFill ?: if (actionFill != null) 0xFF143D70.toInt() else pressed
+    val actionInk = palette?.onPrimary ?: Color.WHITE
+    val primary = actionFill ?: modifier
+    val onPrimary = if (actionFill == null) modifierInk else actionInk
+    val accent = palette?.accent ?: primary
+    val onAccent = palette?.onAccent ?: onPrimary
 
     fun studioIsCurrent(context: Context): Boolean =
-        studio == StudioTheme.style(context) && (mode != StudioPalette.Wallpaper || wallpaper == StudioTheme.wallpaper.value)
+        dark == context.resources.configuration.studioDark() && studio == StudioTheme.style(context) &&
+            (mode != StudioPalette.Wallpaper || wallpaper == StudioTheme.wallpaper.value)
 
     fun swatch(role: StudioColor): Int = when (role) {
         StudioColor.Background -> background
@@ -156,15 +180,17 @@ internal class KeyPaints(
 
     fun contrastReadings(): List<StudioContrast> = buildList {
         add(StudioContrast("Key labels", studioContrast(ink, key)))
-        add(StudioContrast("Modifier labels", studioContrast(ink, modifier)))
-        add(StudioContrast("Pressed labels", studioContrast(ink, pressed)))
+        add(StudioContrast("Modifier labels", studioContrast(modifierInk, modifier)))
+        add(StudioContrast("Pressed labels", studioContrast(pressedInk, pressed)))
+        add(StudioContrast("Space bar", studioContrast(spaceInk, spaceFill)))
         if (!studioEnabled || studio.hints) add(StudioContrast("Hints", minOf(studioContrast(quiet, key),
-            studioContrast(quiet, modifier), studioContrast(quiet, pressed))))
+            studioContrast(quiet, modifier), studioContrast(if (expressive) pressedInk else quiet, pressed))))
         add(StudioContrast("Suggestion strip", minOf(studioContrast(stripInk, strip), studioContrast(stripQuiet, strip),
             studioContrast(stripInk, stripChip), studioContrast(stripInk, stripPressed))))
         add(StudioContrast("Popup labels", minOf(studioContrast(popupInk, popup), studioContrast(choiceInk, choice))))
-        actionFill?.let { add(StudioContrast("Action key", minOf(studioContrast(Color.WHITE, it),
-            studioContrast(Color.WHITE, actionPressed)))) }
+        actionFill?.let { add(StudioContrast("Action key", minOf(studioContrast(actionInk, it),
+            studioContrast(if (expressive) onAccent else actionInk, actionPressed)))) }
+        if (expressive) add(StudioContrast("Dictation button", studioContrast(onAccent, accent)))
         if (studioEnabled && studio.border > 0) add(StudioContrast("Key outline", studioContrast(border, background), 3.0))
         swipeColor?.let { add(StudioContrast("Swipe trail", minOf(studioContrast(it, key),
             studioContrast(it, modifier), studioContrast(it, background)), 3.0)) }

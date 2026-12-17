@@ -75,6 +75,7 @@ internal class KeyRowLayout(context: Context, private val cells: Float, private 
             val rightHalf = i >= afterGap
             val left = physical(hitLeft(keys, i, cell), rightHalf)
             val right = physical(hitRight(keys, i, cell, gridWidth), rightHalf)
+            (child as? KeyCap)?.faceEdges(i == 0 || i == afterGap, i == keys.lastIndex || i == afterGap - 1)
             child.setPadding(physical(capLeft(child, cell), rightHalf) - left, insetTop,
                 right - physical(capRight(child, cell), rightHalf), insetBottom)
             child.measure(MeasureSpec.makeMeasureSpec(right - left, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))

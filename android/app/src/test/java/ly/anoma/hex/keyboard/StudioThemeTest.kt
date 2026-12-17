@@ -50,6 +50,18 @@ class StudioThemeTest {
         assertTrue(access.silent)
     }
 
+    @Test fun `grouped is the default and disabling Studio only suspends the saved shape`() {
+        assertEquals(StudioShape.Grouped, StudioStyle().effectiveShape)
+        assertEquals(StudioShape.Grouped, StudioStyle(enabled = true).effectiveShape)
+        for (saved in listOf(StudioShape.Rounded, StudioShape.Square, StudioShape.Pill)) {
+            val style = StudioStyle(enabled = true, shape = saved)
+            val off = style.copy(enabled = false)
+            assertEquals(saved, style.effectiveShape)
+            assertEquals(StudioShape.Grouped, off.effectiveShape)
+            assertEquals(saved, off.copy(enabled = true).effectiveShape)
+        }
+    }
+
     @Test fun `custom waveforms have short bounded durations`() {
         val custom = StudioPulse.entries.filter { it != StudioPulse.System && it != StudioPulse.Off }
         assertEquals(custom.size, custom.map { it.timings }.distinct().size)

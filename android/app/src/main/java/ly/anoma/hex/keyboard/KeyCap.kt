@@ -30,6 +30,8 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     /** The keycap height, in dp, this screen's keys are drawn for ([KeyRows.labelBase]). */
     var labelBase = KeyLabels.REF_HEIGHT
     val face = FrameLayout(context)
+    private val expressiveFace = if (paints.expressive || paints.grouped)
+        KeyFace(paints, resources.displayMetrics.density) else null
     /** The system's key click this key plays as it goes down, when the system's Touch sounds are on. */
     var sound = AudioManager.FX_KEYPRESS_STANDARD
     var feedbackCue: StudioCue? = null
@@ -49,11 +51,13 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
         isFocusable = true; isSoundEffectsEnabled = false; setOnClickListener { click() }
         face.isDuplicateParentStateEnabled = true
         face.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        expressiveFace?.let { face.background = it }
         fill(fill)
         addView(face, LayoutParams(-1, -1))
     }
     /** The keycap's colour, and its colour pressed: enter takes a theme's action colour in an action field. */
     fun fill(fill: Int, pressed: Int = paints.pressed) {
+        expressiveFace?.let { it.colors(fill, pressed); return }
         if (lastFill?.first == fill && lastFill?.second == pressed) return
         lastFill = fill to pressed
         val density = resources.displayMetrics.density
@@ -68,6 +72,20 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
             addState(intArrayOf(android.R.attr.state_pressed), shape(pressed))
             addState(intArrayOf(), shape(fill))
         }
+    }
+
+    fun faceEdges(left: Boolean, right: Boolean) {
+        if (paints.grouped) expressiveFace?.edges(left, right)
+    }
+
+    fun spaceFace(resting: Int) {
+        expressiveFace?.space = true
+        fill(resting)
+    }
+
+    override fun onDetachedFromWindow() {
+        expressiveFace?.jumpToCurrentState()
+        super.onDetachedFromWindow()
     }
     // A tap as each key goes down, as on Gboard. The click is the system's own, so it follows Touch
     // sounds as iPhone Hex's follows Keyboard clicks; Labs › Keyboard › Key click volume sets its level ([KeyClick]).
@@ -96,6 +114,10 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
         if (text == null || (paints.studioEnabled && !paints.studio.hints)) { if (hint?.visibility == VISIBLE) { hint?.visibility = GONE; requestLayout() }; return }
         val h = hint ?: TextView(context).apply {
             paints.studio.type(this, 500, hint = true); includeFontPadding = false; setTextColor(paints.quiet)
+            if (paints.expressive) {
+                isDuplicateParentStateEnabled = true
+                setTextColor(keyInkStates(paints, paints.quiet, paints.pressedInk))
+            }
             face.addView(this, LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         }.also { hint = it }
         if (h.text != text || h.visibility != VISIBLE) requestLayout()
@@ -108,7 +130,9 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     fun hintIcon(res: Int?) {
         if (res == null || (paints.studioEnabled && !paints.studio.hints)) { if (hintImage?.visibility == VISIBLE) { hintImage?.visibility = GONE; requestLayout() }; return }
         val image = hintImage ?: ImageView(context).apply {
-            imageTintList = ColorStateList.valueOf(paints.quiet)
+            isDuplicateParentStateEnabled = paints.expressive
+            imageTintList = if (paints.expressive) keyInkStates(paints, paints.quiet, paints.pressedInk)
+                else ColorStateList.valueOf(paints.quiet)
             face.addView(this, LayoutParams(0, 0, Gravity.TOP or Gravity.END))
         }.also { hintImage = it }
         image.setImageResource(res)
@@ -144,6 +168,8 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
             labelSize * labelScale, label?.let { shape(it, it.text?.toString().orEmpty()) }, hintShape)
         val hintSize = sizes.hint * hintScale
         if (label != null && label.textSize != sizes.label) label.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizes.label)
+        if (paints.expressive && label != null)
+            label.translationY = if (shown != null || hintImage?.visibility == VISIBLE) sizes.hintTop * 0.45f else 0f
         shown?.let { h ->
             if (h.textSize != hintSize) h.setTextSize(TypedValue.COMPLEX_UNIT_PX, hintSize)
             val params = h.layoutParams as LayoutParams
@@ -191,27 +217,44 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
     val ink = paints.ink
     val key = paints.key
     val modifier = paints.modifier
-    private val inks = mutableMapOf<Int, ColorStateList>()
+    private val inks = mutableMapOf<Pair<Int, Int>, ColorStateList>()
 
     /** Letters are Gboard's size (19.4 dp capitals) on its Pixel 8 keycap; labels such as ?123 are smaller. [size]
      * is in dp at that keycap: the drawn size follows each key's own ([KeyLabels]). */
     fun cap(s: String, desc: String, fill: Int = key, size: Float = 26f, click: () -> Unit): KeyCap {
         val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
-        c.labelSize = size; c.labelBase = labelBase
+        c.labelSize = if (paints.expressive && size == 26f) 23f else size
+        c.labelBase = labelBase
         c.label = TextView(context).apply {
-            text = s; paints.studio.type(this, if (size >= 20f) 400 else 500)
+            text = s; paints.studio.type(this, if (!paints.expressive && size >= 20f) 400 else 500)
             gravity = Gravity.CENTER; includeFontPadding = false
-            maxLines = 1; isDuplicateParentStateEnabled = true; setTextColor(inkStates(ink))
+            maxLines = 1; isDuplicateParentStateEnabled = true; setTextColor(inkStates(fillInk(fill)))
             c.face.addView(this, FrameLayout.LayoutParams(-1, -1))
         }
         return c
     }
-    private fun inkStates(ink: Int) = inks.getOrPut(ink) {
-        if (!paints.studioEnabled) ColorStateList.valueOf(ink) else
-            ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(paints.disabledInk, ink))
+
+    private fun fillInk(fill: Int) = if (paints.expressive && fill == modifier && fill != key)
+        paints.modifierInk else ink
+
+    fun inkStates(ink: Int, pressed: Int = paints.pressedInk) = inks.getOrPut(ink to pressed) {
+        keyInkStates(paints, ink, pressed)
     }
 
-    fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = ink, size: Int = 24): KeyCap {
+    fun tint(key: KeyCap, ink: Int, pressed: Int = paints.pressedInk) {
+        val colors = inkStates(ink, pressed)
+        for (i in 0 until key.face.childCount) when (val child = key.face.getChildAt(i)) {
+            is ImageView -> child.imageTintList = colors
+            is TextView -> child.setTextColor(colors)
+        }
+    }
+
+    fun space(key: KeyCap, legacyFill: Int) {
+        key.spaceFace(if (paints.expressive) paints.spaceFill else legacyFill)
+        if (paints.expressive) tint(key, paints.spaceInk)
+    }
+
+    fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = fillInk(fill), size: Int = 24): KeyCap {
         val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
         val image = ImageView(context).apply {
             setImageResource(res); isDuplicateParentStateEnabled = true; imageTintList = inkStates(tint)
@@ -219,4 +262,13 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
         c.face.addView(image, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
         return c
     }
+}
+
+private fun keyInkStates(paints: KeyPaints, ink: Int, pressed: Int): ColorStateList = when {
+    paints.expressive -> ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf(android.R.attr.state_pressed), intArrayOf()),
+        intArrayOf(if (paints.studioEnabled) paints.disabledInk else ink, pressed, ink))
+    paints.studioEnabled -> ColorStateList(
+        arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(paints.disabledInk, ink))
+    else -> ColorStateList.valueOf(ink)
 }

@@ -2,6 +2,7 @@ package ly.anoma.hex
 
 import android.content.res.Configuration
 import android.os.VibratorManager
+import android.view.inputmethod.EditorInfo
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -57,7 +58,7 @@ internal fun ThemeStudio() {
         style = next
     }
 
-    var lighting by rememberSaveable { mutableStateOf(StudioLighting.Light) }
+    var lighting by rememberSaveable { mutableStateOf(StudioLighting.Phone) }
     var state by rememberSaveable { mutableStateOf(StudioPreview.Keys) }
     val previewStyle = style.copy(enabled = true)
     val light = remember(context, configuration) {
@@ -75,7 +76,9 @@ internal fun ThemeStudio() {
     val oledPaints = remember(dark, previewStyle) {
         KeyPaints(dark, KeyColor.Automatic, previewStyle.copy(palette = StudioPalette.Oled))
     }
+    val phonePaints = if (configuration.studioDark()) darkPaints else lightPaints
     val paints = when (lighting) {
+        StudioLighting.Phone -> phonePaints
         StudioLighting.Light -> lightPaints
         StudioLighting.Dark -> darkPaints
         StudioLighting.Oled -> oledPaints
@@ -104,15 +107,17 @@ internal fun ThemeStudio() {
         StudioChoices("Palette", style.palette, StudioPalette.entries, { it.label }) {
             save(style.copy(palette = it))
             if (it == StudioPalette.Oled) lighting = StudioLighting.Oled
-            else if (lighting == StudioLighting.Oled) lighting = StudioLighting.Light
+            else if (lighting == StudioLighting.Oled) lighting = StudioLighting.Phone
         }
         when (style.palette) {
-            StudioPalette.System -> Label("Uses the phone’s light or dark colors and keeps your existing Key colors choice.", muted = true, size = 13, lines = Int.MAX_VALUE)
-            StudioPalette.Wallpaper -> Label(
-                if (wallpaper == null) "Wallpaper colors unavailable. Using phone colors until Android supplies a palette."
-                else "Uses the wallpaper’s color palette. Hex does not open or copy the wallpaper image.",
+            StudioPalette.System -> Label(
+                "Follows the phone’s light or dark mode. Automatic Key colors uses Lagoon; other Key colors choices stay the same.",
                 muted = true, size = 13, lines = Int.MAX_VALUE)
-            StudioPalette.Custom -> StudioColorEditor(profile, style, if (lighting == StudioLighting.Dark) darkPaints else lightPaints) { save(it) }
+            StudioPalette.Wallpaper -> Label(
+                if (wallpaper == null) "Wallpaper colors unavailable. Using Lagoon until Android supplies a palette."
+                else "Uses the wallpaper’s color palette. Kern does not open or copy the wallpaper image.",
+                muted = true, size = 13, lines = Int.MAX_VALUE)
+            StudioPalette.Custom -> StudioColorEditor(profile, style, if (lighting == StudioLighting.Oled) darkPaints else paints) { save(it) }
             else -> Unit
         }
         TextButton(onClick = {
@@ -244,7 +249,7 @@ private fun StudioHaptics(profile: String, style: StudioStyle, typing: TypingPre
     }, muted = true, size = 13, lines = Int.MAX_VALUE)
 }
 
-private enum class StudioLighting(val label: String) { Light("Light"), Dark("Dark"), Oled("OLED") }
+private enum class StudioLighting(val label: String) { Phone("Follow phone"), Light("Light"), Dark("Dark"), Oled("OLED") }
 private enum class StudioPreview(val label: String) {
     Keys("Keys"), Pressed("Pressed"), Disabled("Disabled"), Popup("Popup"), Swipe("Swipe")
 }
@@ -280,30 +285,43 @@ private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview) {
                     StudioPreviewText("theme", paints.stripInk, style, style.stripSize, 450)
                 }
                 StudioPreviewText("there", paints.stripInk, style, style.stripSize, 450)
-                StudioPreviewText("⬢", paints.stripInk, style, style.stripSize, 550)
+                if (paints.expressive) {
+                    Box(Modifier.size(28.dp).background(Color(paints.accent), RoundedCornerShape(10.dp)),
+                        contentAlignment = Alignment.Center) {
+                        StudioPreviewText("⬢", paints.onAccent, style, style.stripSize, 550)
+                    }
+                } else {
+                    StudioPreviewText("⬢", paints.stripInk, style, style.stripSize, 550)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 "qwertyuiop".forEachIndexed { i, c ->
                     StudioPreviewKey(c.toString(), Modifier.weight(1f), paints,
                         hint = if (style.hints) ((i + 1) % 10).toString() else null,
                         pressed = c == 'e' && state == StudioPreview.Pressed,
-                        disabled = c == 'e' && state == StudioPreview.Disabled)
+                        disabled = c == 'e' && state == StudioPreview.Disabled, left = i == 0, right = i == 9)
                 }
             }
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                "asdfghjkl".forEach { StudioPreviewKey(it.toString(), Modifier.weight(1f), paints) }
+                "asdfghjkl".forEachIndexed { i, c ->
+                    StudioPreviewKey(c.toString(), Modifier.weight(1f), paints, left = i == 0, right = i == 8)
+                }
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                StudioPreviewKey("⇧", Modifier.weight(1.5f), paints, modifierKey = true)
+                StudioPreviewKey("⇧", Modifier.weight(1.5f), paints, fill = paints.modifier, ink = paints.modifierInk, left = true)
                 "zxcvbnm".forEach { StudioPreviewKey(it.toString(), Modifier.weight(1f), paints) }
-                StudioPreviewKey("⌫", Modifier.weight(1.5f), paints, modifierKey = true)
+                StudioPreviewKey("⌫", Modifier.weight(1.5f), paints, fill = paints.modifier, ink = paints.modifierInk, right = true)
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                StudioPreviewKey("?123", Modifier.weight(1.6f), paints, modifierKey = true, small = true)
-                StudioPreviewKey(",", Modifier.weight(1f), paints, modifierKey = true)
-                StudioPreviewKey("English", Modifier.weight(4.8f), paints, small = true)
-                StudioPreviewKey(".", Modifier.weight(1f), paints, modifierKey = true)
-                StudioPreviewKey("↵", Modifier.weight(1.6f), paints, modifierKey = true)
+                StudioPreviewKey("?123", Modifier.weight(1.6f), paints, fill = paints.modifier, ink = paints.modifierInk,
+                    small = true, left = true)
+                StudioPreviewKey(",", Modifier.weight(1f), paints, fill = paints.modifier, ink = paints.modifierInk)
+                StudioPreviewKey("English", Modifier.weight(4.8f), paints, fill = paints.spaceFill, ink = paints.spaceInk,
+                    space = true, small = true)
+                StudioPreviewKey(".", Modifier.weight(1f), paints, fill = paints.modifier, ink = paints.modifierInk)
+                val action = paints.action(EditorInfo.IME_ACTION_NONE)
+                StudioPreviewKey("↵", Modifier.weight(1.6f), paints, fill = action ?: paints.modifier,
+                    ink = if (action != null) paints.actionInk else paints.modifierInk, right = true)
             }
         }
         if (state == StudioPreview.Popup) {
@@ -339,23 +357,36 @@ private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview) {
 @Composable
 private fun StudioPreviewKey(
     label: String, modifier: Modifier, paints: KeyPaints, hint: String? = null,
-    modifierKey: Boolean = false, small: Boolean = false, pressed: Boolean = false, disabled: Boolean = false,
+    fill: Int = paints.key, ink: Int = paints.ink, space: Boolean = false,
+    small: Boolean = false, pressed: Boolean = false, disabled: Boolean = false,
+    left: Boolean = false, right: Boolean = false,
 ) {
     val style = paints.studio
-    val fill = when {
+    val faceFill = when {
         pressed -> paints.pressed
         disabled -> paints.disabled
-        modifierKey -> paints.modifier
-        else -> paints.key
+        else -> fill
     }
-    val shape = RoundedCornerShape(style.radius(7f).dp)
-    var face = modifier.height(42.dp).background(Color(fill), shape)
+    val labelInk = when {
+        pressed -> paints.pressedInk
+        disabled -> paints.disabledInk
+        else -> ink
+    }
+    val shape = if (paints.grouped) {
+        val radii = FloatArray(8)
+        groupedRadii(radii, 21f, 1f, left, right, space, if (pressed) 1f else 0f)
+        RoundedCornerShape(topStart = radii[0].dp, topEnd = radii[2].dp, bottomEnd = radii[4].dp, bottomStart = radii[6].dp)
+    } else {
+        RoundedCornerShape(style.radius(7f).dp)
+    }
+    var face = modifier.height(42.dp).background(Color(faceFill), shape)
     if (style.border > 0) face = face.border(style.border.dp, Color(paints.border), shape)
     Box(face, contentAlignment = Alignment.Center) {
-        StudioPreviewText(label, if (disabled) paints.disabledInk else paints.ink, style,
-            ((if (small) 13 else 23) * style.labelPercent / 100f).roundToInt(), if (small) 500 else 400)
+        StudioPreviewText(label, labelInk, style, ((if (small) 13 else 23) * style.labelPercent / 100f).roundToInt(),
+            if (small || paints.expressive) 500 else 400)
         if (hint != null) Box(Modifier.align(Alignment.TopEnd).padding(top = 1.dp, end = 3.dp)) {
-            StudioPreviewText(hint, if (disabled) paints.disabledInk else paints.quiet, style,
+            val hintInk = if (disabled || pressed && paints.expressive) labelInk else paints.quiet
+            StudioPreviewText(hint, hintInk, style,
                 (9 * style.hintPercent / 100f).roundToInt(), if (style.boldHints) 700 else 500, isHint = true)
         }
     }

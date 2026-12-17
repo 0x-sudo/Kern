@@ -62,6 +62,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private val ink = caps.ink
     private val modifier = caps.modifier
     private val quiet = caps.paints.quiet
+    private val expressive = caps.paints.expressive
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     // Gboard's rows for this screen ([KeyRows]) at Settings › Keyboard › Height. Each key's touch target is its row's
     // full height (KeyRowLayout), so the targets, and the keycap centres the typing model and swipe read
@@ -255,7 +256,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             }
             true
         }
-        comma = caps.cap(",", context.getString(R.string.keyboard_comma), modifier) { ime.engine.type(commaText(current)) }
+        comma = caps.cap(",", context.getString(R.string.keyboard_comma), if (expressive) caps.key else modifier) {
+            ime.engine.type(commaText(current))
+        }
         // On the =< page the key is <, which that page's rows have no room for, so it keeps the holds the <
         // key had there. Elsewhere it is the field's mark or a comma, a plain key as before: the long click
         // is attached only while that page shows (showPage).
@@ -266,10 +269,12 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             type = { option -> if (option != null) ime.engine.type(option) else comma.performClick() })
         bottomSlides[comma] = { ime.engine.type(commaText(current)) }
         // Emoji on the letters; on the symbol pages Gboard's 1234 key, which opens its number pad.
-        emojiKey = caps.icon(R.drawable.ic_emoji, context.getString(R.string.keyboard_emoji), caps.key,
+        emojiKey = caps.icon(R.drawable.ic_emoji, context.getString(R.string.keyboard_emoji), if (expressive) modifier else caps.key,
             { if (current?.symbols == true) ime.engine.pad(Pad.Symbols) else host.openEmoji() })
         emojiKey.face.addView(TextView(context).apply {
-            text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useInter(500); setTextColor(ink)
+            text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useInter(500)
+            isDuplicateParentStateEnabled = expressive
+            if (expressive) setTextColor(caps.inkStates(caps.paints.modifierInk)) else setTextColor(ink)
             gravity = Gravity.CENTER; includeFontPadding = false; setLineSpacing(0f, 0.9f); visibility = GONE
         }, FrameLayout.LayoutParams(-1, -1))
         emojiKey.textEntry = false
@@ -278,7 +283,8 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             ime.engine.space(spacePoint, if (current?.symbols == false) geometry() else null); spacePoint = null
         }
         spaceKey.sound = AudioManager.FX_KEYPRESS_SPACEBAR
-        spaceKey.label?.setTextColor(quiet)
+        caps.space(spaceKey, caps.key)
+        if (!expressive) spaceKey.label?.setTextColor(quiet)
         // TalkBack's long click is one action, not a hold, so it follows the choice: dictate on and off while Hold space
         // is Dictate (as the Hex key's tap does), and the language list otherwise.
         spaceKey.setOnLongClickListener {
@@ -365,7 +371,9 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
             }
             true
         }
-        period = caps.cap(".", context.getString(R.string.keyboard_period), modifier) { ime.engine.type(periodText(current)) }
+        period = caps.cap(".", context.getString(R.string.keyboard_period), if (expressive) caps.key else modifier) {
+            ime.engine.type(periodText(current))
+        }
         // Held on the letters page, period offers Gboard's punctuation; on ?123 an ellipsis, and on =<
         // what its > holds.
         period.setOnLongClickListener {
@@ -384,6 +392,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         enterKey.textEntry = false
         typesOnLift(enterKey, preview = { null }, holds = { emptyList() }, type = { enterKey.performClick() })
         enterIcon.setImageResource(R.drawable.ic_enter)
+        enterIcon.isDuplicateParentStateEnabled = expressive
         enterIcon.imageTintList = ColorStateList.valueOf(ink)
         enterKey.face.addView(enterIcon, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
         repeat(KeyboardLetters.SWIFTKEY_BOTTOM.length) { i ->
@@ -405,6 +414,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         typesOnLift(letters, preview = { null }, holds = { emptyList() }, type = { letters.performClick() })
         val emojiSpace = caps.cap("", context.getString(R.string.keyboard_space), caps.key, 14f) { ime.engine.space() }
         emojiSpace.sound = AudioManager.FX_KEYPRESS_SPACEBAR
+        caps.space(emojiSpace, caps.key)
         typesOnLift(emojiSpace, preview = { null }, holds = { emptyList() }, type = { emojiSpace.performClick() })
         emojiBottom.add(letters, 0f, KeyboardMetrics.MODE)
         emojiBottom.add(emojiSpace, KeyboardMetrics.MODE, 10f - 2 * KeyboardMetrics.MODE)
@@ -577,6 +587,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
                 else caps.icon(shiftIconFor(page), shiftDescription(page), modifier, { ime.engine.shiftDown(); ime.engine.shiftUp() }).also { key ->
                     key.feedbackCue = StudioCue.Layer
                     shiftIcon = key.face.getChildAt(0) as ImageView
+                    shiftColors(key, page)
                     // Shift acts as it goes down and again as it lifts: a chord types capitals, and a slide
                     // onto a letter types its capital (Gboard), then shift goes off.
                     key.setOnTouchListener { v, e ->
@@ -710,7 +721,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val width = columns / digits.length
         for ((position, c) in digits.withIndex()) {
             val text = c.toString()
-            val k = caps.cap(text, text) { ime.engine.type(text) }
+            val k = caps.cap(text, text, size = if (expressive) 20f else 26f) { ime.engine.type(text) }
             row.add(k, position * width, width)
             fun holds() = LetterFeedback.symbolHolds(c)
             if (holds().isNotEmpty()) {
@@ -755,7 +766,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         val k = when (key.action) {
             PadAction.Delete -> return newDeleteKey()
             PadAction.Space -> caps.icon(R.drawable.ic_space, context.getString(R.string.keyboard_space), fill, { ime.engine.space() })
-                .also { it.sound = AudioManager.FX_KEYPRESS_SPACEBAR }
+                .also { it.sound = AudioManager.FX_KEYPRESS_SPACEBAR; caps.space(it, fill) }
             PadAction.Enter -> (page.enter.label?.let { caps.cap(it, it, fill, 17f, ime.engine::enter) }
                 ?: caps.icon(actionIcon(page.enter.action), actionLabel(page.enter.action) ?: context.getString(R.string.keyboard_return),
                     fill, ime.engine::enter)).also { it.sound = AudioManager.FX_KEYPRESS_RETURN; actionColors(it, page, fill) }
@@ -765,7 +776,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         key.letters?.let { letters ->
             k.label?.text = SpannableString("$label  $letters").apply {
                 setSpan(RelativeSizeSpan(0.46f), label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                setSpan(ForegroundColorSpan(quiet), label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (!expressive) setSpan(ForegroundColorSpan(quiet), label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 setSpan(Centred, label.length, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
@@ -1353,15 +1364,36 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
     private fun relabel(page: KeyboardPage) {
         for ((c, key) in caseKeys) { val text = cased(c); key.label?.text = text; key.contentDescription = text }
         shiftIcon?.setImageResource(shiftIconFor(page))
-        (shiftIcon?.parent?.parent as? View)?.contentDescription = shiftDescription(page)
+        (shiftIcon?.parent?.parent as? KeyCap)?.let {
+            it.contentDescription = shiftDescription(page)
+            shiftColors(it, page)
+        }
+    }
+
+    private fun shiftColors(shift: KeyCap, page: KeyboardPage) {
+        if (!expressive) return
+        val p = caps.paints
+        if (page.shifted || page.locked) {
+            shift.fill(p.primary, p.accent)
+            caps.tint(shift, p.onPrimary, p.onAccent)
+        } else {
+            shift.fill(modifier)
+            caps.tint(shift, p.modifierInk)
+        }
     }
 
     /** Labs › Key colors: in a Send, Go, Search or Done field a theme's enter key takes its action colour under a
      * white symbol or label, as iPhone Hex's; elsewhere, and always with Automatic, it is a special key. */
     private fun actionColors(enter: KeyCap, page: KeyboardPage, fill: Int = modifier) {
-        if (caps.paints.color == KeyColor.Automatic && !caps.paints.studioEnabled) return
-        val action = caps.paints.action(page.enter.action)
-        enter.fill(action ?: fill, if (action != null) caps.paints.actionPressed else caps.paints.pressed)
+        val p = caps.paints
+        if (expressive) {
+            enter.fill(p.action(page.enter.action) ?: p.primary, p.accent)
+            caps.tint(enter, p.actionInk, p.onAccent)
+            return
+        }
+        if (p.color == KeyColor.Automatic && !p.studioEnabled) return
+        val action = p.action(page.enter.action)
+        enter.fill(action ?: fill, if (action != null) p.actionPressed else p.pressed)
         val tint = if (action != null) Color.WHITE else ink
         for (v in enter.face.children) when (v) {
             is ImageView -> v.imageTintList = ColorStateList.valueOf(tint)
