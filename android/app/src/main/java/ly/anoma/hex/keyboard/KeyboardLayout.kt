@@ -55,17 +55,19 @@ internal data class KeyboardPage(
     val compactGerman: Boolean = false,
     /** Labs › Keyboard › Hungarian QWERTY layout: Hungarian's letters on QWERTY instead of QWERTZ, the same holds. */
     val hungarianQwerty: Boolean = false,
+    val design: DesignedLayout? = KeyDesign.current.takeIf { !symbols && pad == null },
 ) {
     /** Which letters the keys draw and hold: [KeyboardLetters.COMPACT_GERMAN] for German with Compact German layout
      * on, [KeyboardLetters.HUNGARIAN_QWERTY] for Hungarian with Hungarian QWERTY layout on, else the layout's own code. */
     val letterLayout: String get() = when {
+        design != null -> design.language.layoutCode
         compactGerman && language.layoutCode == "de" -> KeyboardLetters.COMPACT_GERMAN
         hungarianQwerty && language.layoutCode == "hu" -> KeyboardLetters.HUNGARIAN_QWERTY
         else -> language.layoutCode
     }
 
     val lines: List<String> get() = when {
-        !symbols -> KeyboardLetters.rows(letterLayout)
+        !symbols -> design?.lines ?: KeyboardLetters.rows(letterLayout)
         swiftKey && more -> KeyboardLetters.swiftKeySymbols(currency)
         swiftKey -> KeyboardLetters.swiftKeyNumbers(currency)
         more -> KeyboardLetters.symbols(currency)
@@ -104,7 +106,17 @@ internal data class KeyboardPage(
      * letters: Arabic's row-1 keys hold their hamza seats and forms first, as Apple's Arabic keyboard's do. */
     fun hint(row: Int, index: Int): Char? =
         if (digits != null || arabic) null else KeyboardLetters.digit(row, index, digitSet)
+
+    /** Relative cells across all three rows; a designed row always leaves room for Shift and Delete. */
+    fun columns(lines: List<String>): Float =
+        if (design == null) KeyboardMetrics.columns(lines).toFloat() else KeyboardMetrics.designedColumns(lines)
+
+    /** The same cell spans define the keycaps and their touch targets. */
+    fun rowSpans(lines: List<String>, row: Int, columns: Float): LetterRowSpans =
+        KeyboardMetrics.rowSpans(lines[row], row, columns, KeyboardMetrics.sideWidth(this, lines), design)
 }
+
+internal data class LetterRowSpans(val start: Float, val widths: List<Float>)
 
 /** Sizes in dp, measured from Gboard on a Pixel 8 emulator (API 36, 411 dp wide, default
  * height) in the same field: row 1's keycaps start 52.2 dp below the keyboard's top, keycaps
@@ -176,7 +188,17 @@ internal object KeyboardMetrics {
 
     /** Cells across the letter rows: the longer of rows 1 and 2. */
     fun columns(lines: List<String>) = maxOf(lines[0].length, lines[1].length)
+    fun designedColumns(lines: List<String>): Float = maxOf(columns(lines), lines[2].length + 2).toFloat()
+
     /** Shift and delete (or the symbol pages' switch) beside row 3's keys, in that row's cells. */
     fun sideWidth(page: KeyboardPage, lines: List<String>): Float =
-        if (page.symbols) 1.5f else (columns(lines) - lines[2].length) / 2f
+        if (page.symbols) 1.5f else (page.columns(lines) - lines[2].length) / 2f
+
+    fun rowSpans(line: String, row: Int, columns: Float, sides: Float, design: DesignedLayout?): LetterRowSpans {
+        val usable = if (row < 2) line.length.toFloat() else columns - 2 * sides
+        val start = if (row < 2) (columns - usable) / 2f else sides
+        val weights = design?.rowWeights?.get(row)
+        return LetterRowSpans(start, if (weights == null) List(line.length) { usable / line.length }
+            else weights.map { it * usable })
+    }
 }

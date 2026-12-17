@@ -2,6 +2,7 @@ package ly.anoma.hex.keyboard
 
 import android.text.InputType
 import android.view.inputmethod.EditorInfo
+import ly.anoma.hex.ProfileField
 
 /** What a field lets typing do: [words] fields get the model's suggestions, next words, tap correction and
  * swipes, [corrects] fields also autocorrect on space and punctuation, [secure] fields are never read and type
@@ -15,9 +16,9 @@ import android.view.inputmethod.EditorInfo
  * field keeps its own text on the other side (Android's TYPE_NULL, a terminal's), so nothing typed can be read back
  * or edited as text and only key presses reach it.
  * Android's IME_FLAG_NO_PERSONALIZED_LEARNING only asks that nothing typed there be learned (a browser's
- * incognito tab), so such a field types as usual and keeps no such memory. */
+ * incognito tab). The profile resolver shields both passwords and no-learning fields. */
 internal data class FieldTyping(val secure: Boolean, val words: Boolean, val corrects: Boolean, val learns: Boolean,
-                                 val keyEvents: Boolean, val exact: Boolean = false) {
+                                 val keyEvents: Boolean, val exact: Boolean = false, val profileField: ProfileField? = null) {
     companion object {
         fun of(inputType: Int, imeOptions: Int): FieldTyping {
             val kind = inputType and InputType.TYPE_MASK_CLASS
@@ -36,8 +37,16 @@ internal data class FieldTyping(val secure: Boolean, val words: Boolean, val cor
             // correction is off there.
             val corrects = words && !exact && variation != InputType.TYPE_TEXT_VARIATION_FILTER &&
                 inputType and (InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or InputType.TYPE_TEXT_FLAG_AUTO_COMPLETE) == 0
-            return FieldTyping(secure, words, corrects, imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0,
-                keyEvents = kind == InputType.TYPE_NULL, exact = exact)
+            val keyEvents = kind == InputType.TYPE_NULL
+            val profileField = when {
+                keyEvents -> ProfileField.Terminal
+                exact -> ProfileField.Address
+                kind == InputType.TYPE_CLASS_TEXT && variation in setOf(InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                    InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS, InputType.TYPE_TEXT_VARIATION_EMAIL_SUBJECT) -> ProfileField.Email
+                else -> null
+            }
+            return FieldTyping(secure, words, corrects, !secure && imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING == 0,
+                keyEvents, exact, profileField)
         }
     }
 }

@@ -27,8 +27,8 @@ internal enum class Tap(private val predefined: Int, private val millis: Long, v
     /** What this tap plays; with Labs › Keyboard › Keypress vibration strength on ([strength] a percent), a typing
      * tap on a vibrator with amplitude control is this tap's pulse at [KeyVibration.amplitude] instead. Dictation's
      * cues, held Delete's words and a vibrator without amplitude control keep their usual tap. */
-    fun effect(vibrator: Vibrator, strength: Int? = null): VibrationEffect {
-        val amplitude = KeyVibration.amplitude(this, strength, vibrator.hasAmplitudeControl())
+    fun effect(vibrator: Vibrator, strength: Int? = null, allCues: Boolean = false): VibrationEffect {
+        val amplitude = KeyVibration.amplitude(if (allCues) Press else this, strength, vibrator.hasAmplitudeControl())
         if (amplitude != null) return VibrationEffect.createOneShot(millis, amplitude)
         return when (val play = plays(vibrator)) {
             is TapPlay.Predefined -> VibrationEffect.createPredefined(play.effect)
@@ -51,6 +51,57 @@ internal sealed interface TapPlay {
     data class Pulse(val millis: Long, val amplitude: Int, val missing: Int) : TapPlay
 }
 
+internal enum class StudioCue(val label: String) {
+    Letter("Letter or symbol"), Space("Space"), Enter("Enter"), Delete("Delete"), Layer("Shift or layer"),
+    Cursor("Cursor step"), Correction("Correction"), RecordingStart("Recording starts"), RecordingEnd("Recording ends"),
+    Release("Long key release"), WordDelete("Word deleted");
+
+    val previewTap get() = when (this) {
+        RecordingStart -> Tap.Start
+        RecordingEnd -> Tap.End
+        WordDelete -> Tap.Word
+        Release, Cursor -> Tap.Release
+        else -> Tap.Press
+    }
+}
+
+internal enum class StudioPulse(val label: String, val timings: List<Long>, val fallback: Tap) {
+    System("System", emptyList(), Tap.Press),
+    Off("Off", emptyList(), Tap.Press),
+    Tick("Tick", listOf(8), Tap.Release),
+    Click("Click", listOf(14), Tap.Press),
+    Firm("Firm", listOf(22), Tap.Word),
+    Double("Double", listOf(9, 13, 9), Tap.Press),
+    LongShort("Long–short", listOf(19, 10, 7), Tap.Start);
+
+    fun effect(vibrator: Vibrator, percent: Int): VibrationEffect {
+        if (!vibrator.hasAmplitudeControl()) return fallback.effect(vibrator)
+        val limit = if (percent == 0) 60 else KeyVibration.clamp(percent)
+        val amplitude = (limit * 255 + 50) / 100
+        val strengths = timings.mapIndexed { i, _ -> if (i % 2 == 1) 0 else amplitude }.toIntArray()
+        return VibrationEffect.createWaveform(timings.toLongArray(), strengths, -1)
+    }
+}
+
+internal val distinctStudioPulses = mapOf(
+    StudioCue.Layer to StudioPulse.Double, StudioCue.Cursor to StudioPulse.Tick,
+    StudioCue.Delete to StudioPulse.Firm, StudioCue.WordDelete to StudioPulse.Firm,
+    StudioCue.Correction to StudioPulse.Click, StudioCue.RecordingStart to StudioPulse.LongShort,
+    StudioCue.RecordingEnd to StudioPulse.Tick,
+)
+
+private val Tap.studioCue get() = when (this) {
+    Tap.Press -> StudioCue.Letter
+    Tap.Release -> StudioCue.Release
+    Tap.Start -> StudioCue.RecordingStart
+    Tap.End -> StudioCue.RecordingEnd
+    Tap.Word -> StudioCue.WordDelete
+}
+
+private val touchVibration by lazy { VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH) }
+private val legacyTouchVibration by lazy { AudioAttributes.Builder()
+    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build() }
+private var lastPatternAt = -100L
 /** Hex asks for a tap whenever its own Haptics switch is on. It doesn't read Android's Keyboard vibration
  * value: a Galaxy S23 (One UI 9) stores 0 there with touch vibration on, which silenced Hex. The phone's touch
  * feedback setting, strength and Do Not Disturb still apply, through the taps' touch usage. */
@@ -61,18 +112,42 @@ internal fun vibrates(haptics: Boolean) = haptics
  * felt on every phone; only this path plays, so a press is never felt twice. The taps are touch feedback
  * (USAGE_TOUCH; before Android 13, sonification audio attributes, which Android maps to it), so the
  * system's touch vibration setting and Do Not Disturb apply to them as to Android's own. */
-internal fun tap(context: Context, haptics: Boolean, tap: Tap, strength: Int? = null) {
-    if (!vibrates(haptics)) { TapCounts.stopped.incrementAndGet(); return }
+internal fun tap(
+    context: Context,
+    haptics: Boolean,
+    tap: Tap,
+    strength: Int? = null,
+    cue: StudioCue = tap.studioCue,
+    studioOnly: Boolean = false,
+) = studioTap(context, haptics, tap, strength, cue, studioOnly, StudioTheme.style(context))
+
+internal fun previewStudioTap(context: Context, haptics: Boolean, style: StudioStyle, cue: StudioCue, strength: Int?) =
+    studioTap(context, haptics, cue.previewTap, strength, cue, false, style.copy(enabled = true))
+
+private fun studioTap(
+    context: Context, haptics: Boolean, tap: Tap, strength: Int?, cue: StudioCue, studioOnly: Boolean, style: StudioStyle,
+) {
+    val pulse = if (style.enabled) style.patterns[cue] ?: StudioPulse.System else StudioPulse.System
+    if (studioOnly && pulse == StudioPulse.System) return
+    if (!vibrates(haptics) || (style.enabled && style.silent) || pulse == StudioPulse.Off) {
+        TapCounts.stopped.incrementAndGet()
+        return
+    }
     val vibrator = context.getSystemService(VibratorManager::class.java)?.defaultVibrator ?: return
     if (!vibrator.hasVibrator()) return
-    val effect = tap.effect(vibrator, strength)
+    val studioIntensity = style.intensity.takeIf { style.enabled && it != 0 }
+    val intensity = studioIntensity ?: strength
+    val effect = if (pulse == StudioPulse.System) tap.effect(vibrator, intensity, allCues = studioIntensity != null) else {
+        // Sliding and key repeat cannot enqueue back-to-back custom effects.
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastPatternAt < 40L) return
+        lastPatternAt = now
+        pulse.effect(vibrator, intensity ?: 0)
+    }
     TapCounts.asked.incrementAndGet()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
-        vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-    else @Suppress("DEPRECATION") vibrator.vibrate(effect, AudioAttributes.Builder()
-        .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION).setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) vibrator.vibrate(effect, touchVibration)
+    else @Suppress("DEPRECATION") vibrator.vibrate(effect, legacyTouchVibration)
 }
-
 /** Labs › Keyboard › Keypress vibration strength (#3319): the slider's percent as a vibration amplitude. */
 internal object KeyVibration {
     const val MIN = 5

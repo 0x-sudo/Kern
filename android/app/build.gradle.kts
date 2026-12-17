@@ -91,10 +91,7 @@ val requirePreviewKey by tasks.registering {
 val previewBuild = providers.gradleProperty("hexPreviewBuild").orNull?.toInt() ?: 1
 val previewChannel = providers.gradleProperty("hexPreviewChannel").orNull
     ?: "https://raw.githubusercontent.com/anomalyco/hex/android-preview/latest.json"
-// Send feedback's Bellhop report key (gradle.properties, or -PhexFeedbackKey=…): publishable, it can only send feedback
-// to Hex's inbox, and kept out of the source so it can be rotated. Empty: the build has no Send feedback.
-val feedbackKey = providers.gradleProperty("hexFeedbackKey").orNull?.trim().orEmpty()
-check(feedbackKey.isEmpty() || Regex("bh_pub_[0-9a-f]{64}").matches(feedbackKey)) { "hexFeedbackKey must be a Bellhop report key (bh_pub_…)" }
+val feedbackKey = ""
 
 android {
     namespace = "ly.anoma.hex"
@@ -110,10 +107,11 @@ android {
         buildConfigField("String", "FEEDBACK_KEY", "\"$feedbackKey\"")
         // Labs › Diagnostics: Hex Preview and debug builds (below), never the Play release.
         buildConfigField("boolean", "DIAGNOSTICS", "false")
+        buildConfigField("boolean", "VOICE", "true")
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild.cmake {
             arguments += listOf("-DANDROID_STL=c++_static", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
-            targets += listOf("hexspeech", "hexenglish")
+            targets += listOf("hexspeech", "hexenglish", "hexvision", "hexrewrite")
         }
     }
     externalNativeBuild.cmake {
@@ -144,6 +142,19 @@ android {
             signingConfig = signingConfigs.getByName("upload")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // Both local APKs are signed after their manifests are checked, outside Gradle.
+        for (variant in listOf("offline", "text")) {
+            create(variant) {
+                initWith(getByName("release"))
+                signingConfig = null
+                applicationIdSuffix = if (variant == "text") ".typing" else ".offline"
+                versionNameSuffix = "-private"
+                matchingFallbacks += "release"
+                buildConfigField("String", "FEEDBACK_KEY", "\"\"")
+                buildConfigField("boolean", "VOICE", (variant != "text").toString())
+                sourceSets.getByName(variant).java.srcDir("src/play/java")
+            }
+        }
         // Hex Preview: the release build as an APK outside Google Play, beside the Play app, with its own updater
         // (src/preview). Play builds get src/play's empty one: Google Play forbids an app updating itself.
         create("preview") {
@@ -165,10 +176,12 @@ android {
     // TypingModel.asset maps each typing file through openFd, which fails on a compressed asset (TypingAssetsTest).
     // Labs › Dictation sounds hands SoundPool each sound through openFd too.
     androidResources { noCompress += listOf("bin", "hextm", "valid", "capitals", "spellings", "wav") }
-    sourceSets["main"].assets.srcDir(modelAssets)
-    sourceSets["main"].assets.srcDir(soundAssets)
-    // The same plain-text Android policy ships in Settings and in the Play listing drafts.
-    sourceSets["main"].assets.srcDir(rootProject.file("play/policy"))
+    for (variant in listOf("debug", "release", "preview", "offline")) {
+        sourceSets[variant].assets.srcDir(modelAssets)
+        sourceSets[variant].assets.srcDir(soundAssets)
+    }
+    sourceSets["offline"].assets.srcDir("src/diagnostics/assets")
+    sourceSets["main"].assets.srcDir("src/privatePolicy")
     // The Hex words file's shared cases, read by path rather than copied (docs/specs/hex-words.md).
     sourceSets["test"].resources.srcDir("../../tests/fixtures/hex-words")
     compileOptions {
@@ -178,6 +191,9 @@ android {
 }
 
 androidComponents {
+    onVariants(selector().withBuildType("text")) { variant ->
+        variant.packaging.jniLibs.excludes.addAll("**/libhexspeech.so", "**/libhexenglish.so")
+    }
     onVariants(selector().withBuildType("preview")) { variant ->
         val name = "${android.defaultConfig.versionName}-preview.$previewBuild"
         variant.outputs.forEach { it.versionCode.set(previewBuild); it.versionName.set(name) }
@@ -218,7 +234,7 @@ tasks.named("preBuild").configure { dependsOn(prepareSpeechModel, prepareDictati
 // Every native library the APK ships, Hex's own and AndroidX's prebuilt ones, gets the check Hex's get when they are built
 // (src/main/cpp/check-imports.cmake): no call that starts, replaces or traces a process or loads a shared object, and
 // nothing exported but JNI entry points.
-tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview)NativeLibs")) }.configureEach {
+tasks.matching { it.name.matches(Regex("merge(Debug|Release|Preview|Offline|Text)NativeLibs")) }.configureEach {
     val script = file("src/main/cpp/check-imports.cmake")
     val cmake = android.sdkDirectory.resolve("cmake/3.22.1/bin/cmake")
     val nm = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles().orEmpty().map { it.resolve("bin/llvm-nm") }

@@ -16,7 +16,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
-import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
 /** One key. The whole view is its touch target; its padding places the drawn keycap (KeyRowLayout sets it). */
@@ -33,6 +32,8 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     val face = FrameLayout(context)
     /** The system's key click this key plays as it goes down, when the system's Touch sounds are on. */
     var sound = AudioManager.FX_KEYPRESS_STANDARD
+    var feedbackCue: StudioCue? = null
+    private var lastFill: Pair<Int, Int>? = null
     private var hint: TextView? = null
     /** TalkBack types a text entry key as the finger lifts from it (its Typing preference, as for Gboard's
      * keys); switches and enter take a double tap. */
@@ -53,8 +54,17 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     }
     /** The keycap's colour, and its colour pressed: enter takes a theme's action colour in an action field. */
     fun fill(fill: Int, pressed: Int = paints.pressed) {
-        fun shape(c: Int) = GradientDrawable().apply { cornerRadius = KeyboardMetrics.CORNER * resources.displayMetrics.density; setColor(c) }
+        if (lastFill?.first == fill && lastFill?.second == pressed) return
+        lastFill = fill to pressed
+        val density = resources.displayMetrics.density
+        fun shape(c: Int) = GradientDrawable().apply {
+            cornerRadius = paints.studio.radius(KeyboardMetrics.CORNER) * density
+            setColor(c)
+            if (paints.studioEnabled && paints.studio.border != 0)
+                setStroke((paints.studio.border * density).roundToInt().coerceAtLeast(1), paints.border)
+        }
         face.background = StateListDrawable().apply {
+            if (paints.studioEnabled) addState(intArrayOf(-android.R.attr.state_enabled), shape(paints.disabled))
             addState(intArrayOf(android.R.attr.state_pressed), shape(pressed))
             addState(intArrayOf(), shape(fill))
         }
@@ -62,9 +72,15 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     // A tap as each key goes down, as on Gboard. The click is the system's own, so it follows Touch
     // sounds as iPhone Hex's follows Keyboard clicks; Labs › Keyboard › Key click volume sets its level ([KeyClick]).
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN) {
+        if (isEnabled && (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)) {
             downAt = event.eventTime
-            tap(context, haptics(), Tap.Press, vibrationPercent())
+            val cue = feedbackCue ?: when (sound) {
+                AudioManager.FX_KEYPRESS_SPACEBAR -> StudioCue.Space
+                AudioManager.FX_KEYPRESS_RETURN -> StudioCue.Enter
+                AudioManager.FX_KEYPRESS_DELETE -> StudioCue.Delete
+                else -> StudioCue.Letter
+            }
+            tap(context, haptics(), Tap.Press, vibrationPercent(), cue)
             KeyClick.play(context, sound, clickPercent())
         }
         if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_POINTER_UP) liftAt = event.eventTime
@@ -77,9 +93,9 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     }
     /** Row 1's digit, small in the corner, quiet enough that the key still reads as its letter. */
     fun hint(text: String?) {
-        if (text == null) { if (hint?.visibility == VISIBLE) { hint?.visibility = GONE; requestLayout() }; return }
+        if (text == null || (paints.studioEnabled && !paints.studio.hints)) { if (hint?.visibility == VISIBLE) { hint?.visibility = GONE; requestLayout() }; return }
         val h = hint ?: TextView(context).apply {
-            useInter(500); includeFontPadding = false; setTextColor(paints.quiet)
+            paints.studio.type(this, 500, hint = true); includeFontPadding = false; setTextColor(paints.quiet)
             face.addView(this, LayoutParams(-2, -2, Gravity.TOP or Gravity.END))
         }.also { hint = it }
         if (h.text != text || h.visibility != VISIBLE) requestLayout()
@@ -90,7 +106,7 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
     /** A small icon in the corner where [hint]'s text goes, in the same quiet colour (SwiftKey layout's microphone on
      * the comma), or none for null. */
     fun hintIcon(res: Int?) {
-        if (res == null) { if (hintImage?.visibility == VISIBLE) { hintImage?.visibility = GONE; requestLayout() }; return }
+        if (res == null || (paints.studioEnabled && !paints.studio.hints)) { if (hintImage?.visibility == VISIBLE) { hintImage?.visibility = GONE; requestLayout() }; return }
         val image = hintImage ?: ImageView(context).apply {
             imageTintList = ColorStateList.valueOf(paints.quiet)
             face.addView(this, LayoutParams(0, 0, Gravity.TOP or Gravity.END))
@@ -117,18 +133,26 @@ internal class KeyCap(context: Context, fill: Int, private val paints: KeyPaints
         if (width <= 0 || height <= 0) return
         val label = label
         val shown = hint?.takeIf { it.visibility == VISIBLE }
-        val sizes = KeyLabels.sizes(width.toFloat(), height.toFloat(), resources.displayMetrics.density, labelBase, labelSize,
-            label?.let { shape(it, it.text?.toString().orEmpty()) }, shown?.let { shape(it, it.text?.toString().orEmpty()) })
+        val studio = paints.studio
+        val labelScale = if (studio.enabled) studio.labelPercent / 100f else 1f
+        val hintScale = if (studio.enabled) studio.hintPercent / 100f else 1f
+        val hintShape = shown?.let { shape(it, it.text?.toString().orEmpty()) }?.let {
+            if (hintScale == 1f) it else TextShape(it.advance * hintScale, it.ascent * hintScale,
+                it.descent * hintScale, it.cap * hintScale)
+        }
+        val sizes = KeyLabels.sizes(width.toFloat(), height.toFloat(), resources.displayMetrics.density, labelBase,
+            labelSize * labelScale, label?.let { shape(it, it.text?.toString().orEmpty()) }, hintShape)
+        val hintSize = sizes.hint * hintScale
         if (label != null && label.textSize != sizes.label) label.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizes.label)
         shown?.let { h ->
-            if (h.textSize != sizes.hint) h.setTextSize(TypedValue.COMPLEX_UNIT_PX, sizes.hint)
+            if (h.textSize != hintSize) h.setTextSize(TypedValue.COMPLEX_UNIT_PX, hintSize)
             val params = h.layoutParams as LayoutParams
             val top = sizes.hintTop.roundToInt(); val end = sizes.hintEnd.roundToInt()
             if (params.topMargin != top || params.marginEnd != end) { params.topMargin = top; params.marginEnd = end; h.layoutParams = params }
         }
         hintImage?.takeIf { it.visibility == VISIBLE }?.let { image ->
             // As tall as a hint's capitals would stand, a little more so its outline reads.
-            val side = (sizes.hint * ICON_SCALE).roundToInt()
+            val side = (hintSize * ICON_SCALE).roundToInt()
             val top = sizes.hintTop.roundToInt(); val end = sizes.hintEnd.roundToInt()
             val params = image.layoutParams as LayoutParams
             if (params.width != side || params.topMargin != top || params.marginEnd != end) {
@@ -167,6 +191,7 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
     val ink = paints.ink
     val key = paints.key
     val modifier = paints.modifier
+    private val inks = mutableMapOf<Int, ColorStateList>()
 
     /** Letters are Gboard's size (19.4 dp capitals) on its Pixel 8 keycap; labels such as ?123 are smaller. [size]
      * is in dp at that keycap: the drawn size follows each key's own ([KeyLabels]). */
@@ -174,17 +199,22 @@ internal class KeyCaps(private val context: Context, val paints: KeyPaints, priv
         val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
         c.labelSize = size; c.labelBase = labelBase
         c.label = TextView(context).apply {
-            text = s; useInter(if (size >= 20f) 400 else 500)
+            text = s; paints.studio.type(this, if (size >= 20f) 400 else 500)
             gravity = Gravity.CENTER; includeFontPadding = false
-            maxLines = 1; setTextColor(ink)
+            maxLines = 1; isDuplicateParentStateEnabled = true; setTextColor(inkStates(ink))
             c.face.addView(this, FrameLayout.LayoutParams(-1, -1))
         }
         return c
     }
+    private fun inkStates(ink: Int) = inks.getOrPut(ink) {
+        if (!paints.studioEnabled) ColorStateList.valueOf(ink) else
+            ColorStateList(arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()), intArrayOf(paints.disabledInk, ink))
+    }
+
     fun icon(res: Int, desc: String, fill: Int, click: () -> Unit, tint: Int = ink, size: Int = 24): KeyCap {
         val c = KeyCap(context, fill, paints, desc, haptics, clickPercent, vibrationPercent, click)
         val image = ImageView(context).apply {
-            setImageResource(res); imageTintList = ColorStateList.valueOf(tint)
+            setImageResource(res); isDuplicateParentStateEnabled = true; imageTintList = inkStates(tint)
         }
         c.face.addView(image, FrameLayout.LayoutParams(dp(size), dp(size), Gravity.CENTER))
         return c

@@ -31,3 +31,21 @@ internal class Rollover {
 
     fun clear() { held = null; commit = null }
 }
+
+/** A custom flick is short, deliberate and mostly along one axis. Longer paths remain swipes. */
+internal object FlickMotion {
+    const val QUICK_MS = 200L
+
+    fun direction(dx: Float, dy: Float, millis: Long, minimum: Float, maximum: Float): String? {
+        if (millis > QUICK_MS) return null
+        val x = kotlin.math.abs(dx)
+        val y = kotlin.math.abs(dy)
+        val primary = maxOf(x, y)
+        if (primary < minimum || primary > maximum || primary < minOf(x, y) * 1.6f) return null
+        return if (x > y) {
+            if (dx < 0) "left" else "right"
+        } else {
+            if (dy < 0) "up" else "down"
+        }
+    }
+}

@@ -7,6 +7,7 @@ import java.io.Reader
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import java.util.PriorityQueue
 import java.util.concurrent.ConcurrentHashMap
 
 /** HXTM v3: sorted letter-code spellings, quantized unigram costs and CSR bigram rows.
@@ -277,6 +278,61 @@ internal class TypingModel private constructor(private val data: ByteBuffer, val
         val count = best.indexOf(-1)
         return if (count < 0) best else best.copyOf(count)
     }
+
+    data class SecondaryWord(val text: String, val frequencyCost: Int)
+
+    /** Read the most frequent eligible words once, off the input thread, for the secondary strip. */
+    fun secondaryWords(limit: Int, excluded: Set<String>): List<SecondaryWord> {
+        val counts = IntArray(256)
+        for (word in 0 until words) {
+            if (!neverSuggest.blocks(word, swears = false)) counts[frequencyCost(word)]++
+        }
+        val result = ArrayList<SecondaryWord>(limit)
+        // The model is sorted by spelling, not by frequency. Group only the costs that can fill the index.
+        var ceiling = 0
+        var total = 0
+        while (ceiling < counts.lastIndex && total + counts[ceiling] < limit + excluded.size) {
+            total += counts[ceiling++]
+        }
+        val buckets = Array(ceiling + 1) { ArrayList<String>() }
+        for (word in 0 until words) {
+            val cost = frequencyCost(word)
+            if (cost > ceiling || neverSuggest.blocks(word, swears = false)) continue
+            val spelling = text(word)
+            if (spelling !in excluded) buckets[cost].add(spelling)
+        }
+        for ((frequency, bucket) in buckets.withIndex()) {
+            for (word in bucket.take(limit - result.size)) result.add(SecondaryWord(word, frequency))
+            if (result.size == limit) break
+        }
+        return result
+    }
+
+    /** Snapshot one bigram row off the input thread. Costs are in eighths of a nat. */
+    fun contextCosts(previous: String, cancelled: () -> Boolean): Map<String, Int> {
+        if (cancelled()) return emptyMap()
+        val context = index(previous)
+        if (context < 0) return emptyMap()
+
+        // shortcut: keep 128 strongest pairs from one row, reconsider with a held-out strip replay.
+        val limit = 128
+        val best = PriorityQueue<Int>(limit, compareByDescending<Int> { u8(bi + it) }.thenByDescending { it })
+        val from = int(rows + 4 * context)
+        val end = minOf(int(rows + 4 * (context + 1)), from + 16_384)
+        for (at in from until end) {
+            if (cancelled()) return emptyMap()
+            val word = int(seconds + 4 * at)
+            val cost = u8(bi + at)
+            if (cost >= frequencyCost(word) + 7 || neverSuggest.blocks(word, swears = false, context)) continue
+            if (best.size == limit) {
+                if (cost >= u8(bi + best.element())) continue
+                best.remove()
+            }
+            best.add(at)
+        }
+        return best.associate { text(int(seconds + 4 * it)) to u8(bi + it) }
+    }
+
     companion object {
         private const val UNCOUNTED = 256
         private val sharedAssets = HashMap<String, TypingModel>()

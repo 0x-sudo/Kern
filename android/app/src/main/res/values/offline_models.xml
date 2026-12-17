@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="offline_models_title">Offline speech packs</string>
+    <string name="offline_models_bundled">Whisper tiny · Built in</string>
+    <string name="offline_models_bundled_detail">Always available. Uses less storage than the optional packs.</string>
+    <string name="offline_models_small">Whisper small · Multilingual</string>
+    <string name="offline_models_parakeet">Parakeet · English only</string>
+    <string name="offline_models_import">Import model file</string>
+    <string name="offline_models_import_detail">Choose the exact file from internal storage or Downloads.</string>
+    <string name="offline_models_source">%1$s · %2$d MB</string>
+    <string name="offline_models_stored">%d MB stored</string>
+    <string name="offline_models_missing">Not installed</string>
+    <string name="offline_models_inactive">Saved, not in use</string>
+    <string name="offline_models_ready">Ready</string>
+    <string name="offline_models_restore">Reactivate pack</string>
+    <string name="offline_models_revert_small">Use built-in Whisper tiny</string>
+    <string name="offline_models_revert_english">Use standard dictation</string>
+    <string name="offline_models_delete">Delete pack</string>
+    <string name="offline_models_delete_confirm">Delete this saved model file?</string>
+    <string name="offline_models_fast">Faster English dictation</string>
+    <string name="offline_models_fast_detail">Use Parakeet for English. Other languages and translations use Whisper.</string>
+    <string name="offline_models_import_english">Import and activate Parakeet to use it for English.</string>
+    <string name="offline_models_auto">Pick the English model for this phone</string>
+    <string name="offline_models_auto_detail">If English dictation is consistently slow, enable Parakeet once installed. Hex keeps only timings and counts.</string>
+    <string name="offline_models_compare">Compare models on this phone</string>
+    <string name="offline_models_compare_detail">Decode the same built-in clip with each active pack. Memory is one sample of app usage, after decoding.</string>
+    <string name="offline_models_result">%1$d ms · %2$d MiB app memory · %3$d MB file · %4$s</string>
+    <string name="offline_models_matched">phrase matched</string>
+    <string name="offline_models_mismatch">phrase did not match</string>
+    <string name="offline_models_working">Checking speech packs…</string>
+    <string name="offline_models_local_file_error">Choose a readable file from internal storage or Downloads.</string>
+    <string name="offline_models_wrong_file">This file does not match the model type, size, or checksum.</string>
+    <string name="offline_models_low_space">There is not enough space to import this pack.</string>
+    <string name="offline_models_check_failed">The model could not pass the test phrase. Try again with more memory available.</string>
+    <string name="offline_models_storage_error">Hex could not update the model file.</string>
+</resources>

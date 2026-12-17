@@ -11,6 +11,7 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.view.ViewCompat
+import ly.anoma.hex.Profiles
 import ly.anoma.hex.R
 import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
@@ -21,8 +22,13 @@ import kotlin.math.roundToInt
  * that pinned texts stay. The tiles take the system's key colour, as the emoji panel does, whatever the key colours. */
 internal class ClipboardPage(private val context: Context, private val body: LinearLayout,
                              private val paste: (String) -> Unit, private val redraw: () -> Unit) {
-    /** The text held for Pin and Delete, and whether Clear is asking. Both reset when the page opens. */
+    private var pinning: Pair<String, CopiedText>? = null
+    /** Clearing the held text also cancels an unconfirmed pin when the page reopens. */
     var holding: String? = null
+        set(value) {
+            field = value
+            pinning = null
+        }
     var clearing = false
     private val density = context.resources.displayMetrics.density
     private fun dp(n: Float) = (density * n).roundToInt()
@@ -30,6 +36,7 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
     private fun color(id: Int) = context.getColor(id)
 
     fun fill() {
+        val profile = Profiles.active
         val items = ClipboardHistory.items(context)
         if (items.isEmpty()) {
             body.addView(text(s(R.string.keyboard_clipboard_empty), 14f, 450, R.color.quiet).apply {
@@ -38,7 +45,7 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
             return
         }
         header(items.count { !it.pinned })
-        items.forEach(::tile)
+        items.forEach { tile(profile, it) }
         body.addView(View(context), LinearLayout.LayoutParams(-1, dp(KeyboardMetrics.GAP)))
     }
 
@@ -62,8 +69,20 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
         body.addView(line, LinearLayout.LayoutParams(-1, -2))
     }
 
-    private fun tile(item: CopiedText) {
+    private fun tile(profile: String, item: CopiedText) {
         val held = item.text == holding
+        val confirming = held && pinning == (profile to item)
+        fun pinOrAsk() {
+            if (item.pinned) {
+                ClipboardHistory.pin(context, profile, item, on = false)
+                holding = null
+            } else {
+                clearing = false
+                holding = item.text
+                pinning = profile to item
+            }
+            redraw()
+        }
         val tile = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = keyShape(held)
@@ -75,11 +94,12 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
             setOnClickListener { holding = null; clearing = false; paste(item.text) }
             setOnLongClickListener { holding = if (held) null else item.text; clearing = false; redraw(); true }
             // TalkBack's actions in place of the hold.
-            ViewCompat.addAccessibilityAction(this, s(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin)) { _, _ ->
-                ClipboardHistory.pin(context, item.text, !item.pinned); redraw(); true
+            if (!confirming) ViewCompat.addAccessibilityAction(this,
+                s(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin)) { _, _ ->
+                pinOrAsk(); true
             }
             ViewCompat.addAccessibilityAction(this, s(R.string.keyboard_clipboard_delete)) { _, _ ->
-                ClipboardHistory.delete(context, item.text); redraw(); true
+                ClipboardHistory.delete(context, item.text, profile); holding = null; redraw(); true
             }
         }
         face.addView(text(ClipboardRules.preview(item.text), 15f, 450, R.color.ink).apply {
@@ -93,15 +113,25 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
         if (held) {
             // The text stays in view above what is done to it.
             val actions = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-            fun add(label: Int, act: () -> Unit) = actions.addView(action(label) { act(); holding = null; redraw() },
+            fun add(label: Int, act: () -> Unit) = actions.addView(action(label, act),
                 LinearLayout.LayoutParams(0, dp(44f), 1f))
-            add(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin) {
-                ClipboardHistory.pin(context, item.text, !item.pinned)
-            }
-            add(R.string.keyboard_clipboard_delete) { ClipboardHistory.delete(context, item.text) }
-            add(R.string.keyboard_clipboard_cancel) { }
             tile.addView(View(context).apply { setBackgroundColor(color(R.color.rule)) },
                 LinearLayout.LayoutParams(-1, maxOf(1, dp(0.5f))).apply { marginStart = dp(12f); marginEnd = dp(12f) })
+            if (confirming) {
+                tile.addView(text("Keep this clip until you unpin or delete it?", 13f, 500, R.color.ink).apply {
+                    setPadding(dp(12f), dp(8f), dp(12f), 0)
+                }, LinearLayout.LayoutParams(-1, -2))
+                add(R.string.keyboard_clipboard_pin) {
+                    if (pinning == (profile to item)) ClipboardHistory.pin(context, profile, item, on = true)
+                    holding = null; redraw()
+                }
+            } else {
+                add(if (item.pinned) R.string.keyboard_clipboard_unpin else R.string.keyboard_clipboard_pin, ::pinOrAsk)
+                add(R.string.keyboard_clipboard_delete) {
+                    ClipboardHistory.delete(context, item.text, profile); holding = null; redraw()
+                }
+            }
+            add(R.string.keyboard_clipboard_cancel) { holding = null; redraw() }
             tile.addView(actions, LinearLayout.LayoutParams(-1, -2))
             // A tile held near the bottom scrolls up so Pin, Delete and Cancel are in view.
             tile.post { tile.requestRectangleOnScreen(Rect(0, 0, tile.width, tile.height)) }

@@ -46,7 +46,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
             }
             insets
         }
-        setBackgroundColor(context.getColor(R.color.keyboard))
+        setBackgroundColor(paints.background)
         addView(strip, LayoutParams(LayoutParams.MATCH_PARENT, strip.stripHeight))
         addView(keys, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         if (compact) keys.visibility = GONE
@@ -57,7 +57,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
 
     /** Whether these keys are still the size Settings asks for: a new height needs a new view. */
     fun sized(share: Float) = size.share == share
-    fun colored(color: KeyColor) = paints.color == color
+    fun colored(color: KeyColor) = paints.color == color && paints.studioIsCurrent(context)
 
     override fun showPage(page: KeyboardPage) {
         keys.showPage(page)
@@ -103,6 +103,17 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
         keys.visibility = GONE; menu.visibility = VISIBLE
         strip.choosing = true; strip.menuOpened(); menu.home(); strip.update()
     }
+    fun handleSwitch(keyCode: Int, event: android.view.KeyEvent) = menu.handleSwitch(keyCode, event)
+    fun insertedSpeech(result: String) = ime.studio.insertedSpeech(result)
+    fun corrected() = tap(context, ime.feedback.haptics, Tap.Press, ime.feedback.vibrationPercent,
+        cue = StudioCue.Correction, studioOnly = true)
+
+    fun expandTrigger(before: String) = ime.studio.expandTrigger(before)
+    fun studioMenu(): SpeechMenu? {
+        if (compact || strip.recording) return null
+        openMenu()
+        return menu
+    }
     fun openLanguageMenu() { openMenu(); menu.language() }
     /** The strip's Clipboard tool: the menu's Clipboard page, which going back closes. */
     fun openClipboard() { openMenu(); if (menu.visibility == VISIBLE) menu.clipboardPage(direct = true) }
@@ -115,7 +126,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     /** [configure] false: the caller sets typing up next (a new field), so the keys are drawn once. */
     fun closeMenu(configure: Boolean = true) {
         if (menu.visibility != VISIBLE) return
-        menu.visibility = GONE; keys.visibility = VISIBLE
+        menu.visibility = GONE; menu.clearPage(); keys.visibility = VISIBLE
         strip.choosing = false; strip.menuClosed(); keys.refreshSpace()
         if (configure) ime.engine.configureTyping(keepWord = true)
         strip.update()
@@ -154,6 +165,7 @@ internal class KeyboardView(context: Context, private val ime: HexKeyboard, val 
     }
     /** Labs › Keyboard › Hex key on the left changed: the strip moves its Hex key to that end. */
     fun hexKeySideChanged() = strip.placeHexKey()
+    fun draft(text: String?) = strip.draft(text)
     fun setLevel(value: Float) = strip.setLevel(value)
     fun flushRollover() = keys.flushRollover()
     fun cancelGestures() { strip.cancelGestures(); keys.cancelGestures() }

@@ -27,12 +27,12 @@ internal class SpaceGesture(private val start: Float, private val step: Float, p
     fun down(x: Float, y: Float, time: Long) { sliding = false; held = false; originX = x; lastX = x; originY = y; downAt = time; moved = 0f }
 
     /** The finger moved: how many characters the cursor should be from where it was, or null until it slides. */
-    fun move(x: Float, y: Float, time: Long): Int? {
+    fun move(x: Float, y: Float, time: Long, twoDimensional: Boolean = false): Int? {
         val dx = x - originX
         lastX = x
         if (held) return dx.sign.toInt() * (abs(dx) / step).toInt()
         moved = maxOf(moved, abs(dx), abs(y - originY))
-        if (!sliding && abs(dx) >= start && time - downAt >= QUICK_MS) sliding = true
+        if (!sliding && maxOf(abs(dx), if (twoDimensional) abs(y - originY) else 0f) >= start && time - downAt >= QUICK_MS) sliding = true
         return if (sliding) dx.sign.toInt() * characters(abs(dx)) else null
     }
 
@@ -56,18 +56,18 @@ internal class CursorSlide(private val target: KeyboardTextTarget, start: Int, e
     private val window = 2000
     private val left: IntArray
     private val right: IntArray
-    private val arrows = !readable || start < 0 || end < 0
+    private val beforeText = if (readable && start >= 0 && end >= 0) target.before(window) else null
+    private val afterText = if (beforeText != null) target.after(window) else null
+    private val arrows = beforeText == null || afterText == null
     private val originStart: Int
     private val originEnd: Int
     private var at = 0
 
     init {
-        val beforeText = if (arrows) "" else target.before(window).orEmpty()
-        val afterText = if (arrows) "" else target.after(window).orEmpty()
-        originStart = if (arrows) 0 else maxOf(start, beforeText.length)
+        originStart = if (arrows) 0 else maxOf(start, beforeText.orEmpty().length)
         originEnd = if (arrows) 0 else maxOf(end, originStart)
-        left = if (arrows) IntArray(0) else boundaries(beforeText, backwards = true)
-        right = if (arrows) IntArray(0) else boundaries(afterText, backwards = false)
+        left = boundaries(beforeText.orEmpty(), backwards = true)
+        right = boundaries(afterText.orEmpty(), backwards = false)
     }
 
     /** Moves to [characters] from the origin; true when the cursor moved (false at the text's start or end, or
@@ -96,6 +96,34 @@ internal class CursorSlide(private val target: KeyboardTextTarget, start: Int, e
         return true
     }
 
+    private var trackpad: TrackpadCursor? = null
+    private var trackpadArrows = arrows
+
+    /** Moves from the current caret. Prefer a bounded editor snapshot; fall back to editor arrow events. */
+    fun track(dx: Int, dy: Int, selecting: Boolean, byWord: Boolean, arrow: (Int, Boolean, Boolean) -> Unit): Boolean {
+        if (dx == 0 && dy == 0) return false
+        if (!trackpadArrows) {
+            val cursor = trackpad ?: run {
+                val selection = if (originStart == originEnd) "" else target.selected()
+                if (selection == null || selection.length != originEnd - originStart || selection.length > window) {
+                    trackpadArrows = true
+                    null
+                } else {
+                    TrackpadCursor(beforeText.orEmpty(), selection, afterText.orEmpty(), originStart)
+                        .also { trackpad = it }
+                }
+            }
+            if (cursor != null) {
+                if (!cursor.move(dx, dy, selecting, byWord)) return false
+                if (target.setSelection(cursor.start, cursor.end)) return true
+                trackpadArrows = true
+            }
+        }
+        repeat(abs(dy).coerceAtMost(16)) { arrow(if (dy < 0) KeyEvent.KEYCODE_DPAD_UP else KeyEvent.KEYCODE_DPAD_DOWN, selecting, false) }
+        repeat(abs(dx).coerceAtMost(16)) { arrow(if (dx < 0) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT, selecting, byWord) }
+        return true
+    }
+
     private companion object {
         /** UTF-16 distances from the cursor to each character boundary, nearest first. */
         fun boundaries(text: String, backwards: Boolean): IntArray {
@@ -110,6 +138,104 @@ internal class CursorSlide(private val target: KeyboardTextTarget, start: Int, e
                 while (true) { p = it.next(); if (p == BreakIterator.DONE) break; out.add(p) }
             }
             return out.toIntArray()
+        }
+    }
+}
+
+/** Relative movement accumulates sub-step motion instead of rounding each event independently. */
+internal class TrackpadSteps(private val step: Float) {
+    private var x = 0f
+    private var y = 0f
+    private var pendingX = 0f
+    private var pendingY = 0f
+    var horizontal = 0
+        private set
+    var vertical = 0
+        private set
+
+    fun reset(x: Float, y: Float) {
+        this.x = x; this.y = y
+        pendingX = 0f; pendingY = 0f; horizontal = 0; vertical = 0
+    }
+
+    fun move(x: Float, y: Float, sensitivity: Float, filtered: Boolean) {
+        val threshold = step / sensitivity * if (filtered) 1.25f else 1f
+        pendingX += x - this.x; pendingY += y - this.y
+        this.x = x; this.y = y
+        horizontal = (pendingX / threshold).toInt()
+        vertical = (pendingY / threshold).toInt()
+        pendingX -= horizontal * threshold
+        pendingY -= vertical * threshold
+    }
+}
+
+/** Logical text lines are available through InputConnection without querying display geometry. */
+internal class TrackpadCursor(before: String, selected: String, after: String, origin: Int) {
+    private val text = before + selected + after
+    private val units = BreakIterator.getCharacterInstance().also { it.setText(text) }
+    private val offset = origin - before.length
+    private var caret = before.length + selected.length
+    private var anchor = before.length
+    private var selecting = false
+    private var preferredColumn = -1
+    val start get() = offset + anchor
+    val end get() = offset + caret
+
+    fun move(dx: Int, dy: Int, select: Boolean, byWord: Boolean): Boolean {
+        val old = caret
+        val oldAnchor = anchor
+        if (select && !selecting) anchor = caret
+        selecting = select
+        if (dy != 0) {
+            if (preferredColumn < 0) preferredColumn = column()
+            repeat(abs(dy).coerceAtMost(16)) { moveLine(dy < 0) }
+        }
+        if (dx != 0) {
+            preferredColumn = -1
+            repeat(abs(dx).coerceAtMost(16)) { moveAlong(dx < 0, byWord) }
+        }
+        if (!select) anchor = caret
+        return caret != old || anchor != oldAnchor
+    }
+
+    private fun previous(at: Int) = units.preceding(at).takeIf { it != BreakIterator.DONE } ?: 0
+    private fun next(at: Int) = units.following(at).takeIf { it != BreakIterator.DONE } ?: text.length
+    private fun lineStart(at: Int) = if (at == 0) 0 else text.lastIndexOf('\n', at - 1) + 1
+    private fun lineEnd(at: Int) = text.indexOf('\n', at).takeIf { it >= 0 } ?: text.length
+    private fun column(): Int {
+        var pos = lineStart(caret)
+        var column = 0
+        while (pos < caret) { pos = next(pos); column++ }
+        return column
+    }
+
+    private fun moveLine(up: Boolean) {
+        val begin = lineStart(caret)
+        val end = lineEnd(caret)
+        val target = if (up) {
+            if (begin == 0) return
+            lineStart(begin - 1)
+        } else {
+            if (end == text.length) return
+            end + 1
+        }
+        val limit = lineEnd(target)
+        caret = target
+        repeat(preferredColumn) {
+            if (caret >= limit) return
+            caret = next(caret).coerceAtMost(limit)
+        }
+    }
+
+    private fun moveAlong(left: Boolean, byWord: Boolean) {
+        if (!byWord) {
+            caret = if (left) previous(caret) else next(caret)
+        } else if (left) {
+            while (caret > 0 && text[caret - 1].isWhitespace()) caret = previous(caret)
+            while (caret > 0 && !text[caret - 1].isWhitespace()) caret = previous(caret)
+        } else {
+            while (caret < text.length && text[caret].isWhitespace()) caret = next(caret)
+            while (caret < text.length && !text[caret].isWhitespace()) caret = next(caret)
         }
     }
 }

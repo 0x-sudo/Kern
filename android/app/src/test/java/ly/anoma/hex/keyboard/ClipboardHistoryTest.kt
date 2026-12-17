@@ -27,6 +27,25 @@ class ClipboardHistoryTest {
 
     @Test fun aPlainCopyIsKept() = assertTrue(keeps())
 
+    @Test fun shortCodesAreNotSavedEvenWithoutASensitivityFlag() {
+        for (text in listOf("1234", "12345678", " 123-456 ", "123 456", "\u200F١٢٣٤٥٦")) {
+            assertFalse(keeps(text))
+        }
+        for (text in listOf("123", "123456789", "Order 123456", "Meeting at 1500")) {
+            assertTrue(keeps(text))
+        }
+    }
+
+    @Test fun verificationMessagesAreNotSavedEvenWithoutASensitivityFlag() {
+        for (text in listOf(
+            "Your Example Bank verification code is FK92RT. Do not share it.",
+            "123456 is your Example code.",
+            "Code: 123456",
+            "Example: your one-time password is MZHGNA",
+            "Example\n@example.com #R7X9QP",
+        )) assertFalse(keeps(text))
+    }
+
     // What is never kept, one case each.
 
     @Test fun aClipMarkedSensitiveWithAndroid13sConstantIsNotKept() {
@@ -131,9 +150,15 @@ class ClipboardHistoryTest {
 
     @Test fun pinningAndUnpinningMoveATextBetweenTheTwoGroups() {
         val items = listOf(CopiedText("b", 20), CopiedText("a", 10))
-        val pinned = ClipboardRules.pin(items, "a", true)
+        val pinned = ClipboardRules.pin(items, items.last(), true)
         assertEquals(listOf(CopiedText("a", 10, pinned = true), CopiedText("b", 20)), pinned)
-        assertEquals(listOf(CopiedText("b", 20), CopiedText("a", 10)), ClipboardRules.pin(pinned, "a", false))
+        assertEquals(items, ClipboardRules.pin(pinned, pinned.first(), false))
+    }
+
+    @Test fun pinConfirmationCannotPinANewerCopyWithTheSameText() {
+        val item = CopiedText("a", 10)
+        val newItems = listOf(item.copy(copiedAt = 20))
+        assertEquals(newItems, ClipboardRules.pin(newItems, item, true))
     }
 
     @Test fun aRepeatedCopyMovesToTheTopAndKeepsItsPin() {

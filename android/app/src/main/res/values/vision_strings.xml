@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="vision_privacy">Hex reads text on this device. It does not save your image, handwriting, or result.</string>
+    <string name="vision_choose_image">Choose an image</string>
+    <string name="vision_ink_label">Handwriting pad</string>
+    <string name="vision_ink_hint">Print one line of English text with a finger or stylus. Separate block letters work best.</string>
+    <string name="vision_read_ink">Read handwriting</string>
+    <string name="vision_clear">Clear pad</string>
+    <string name="vision_undo">Undo stroke</string>
+    <string name="vision_recognizing">Reading text on this device…</string>
+    <string name="vision_review">Review recognized text</string>
+    <string name="vision_copy">Copy text</string>
+    <string name="vision_discard">Discard</string>
+    <string name="vision_clipboard">Recognized text</string>
+    <string name="vision_copied">Copied</string>
+    <string name="vision_no_text">No text found. Try a clearer image or more widely spaced letters.</string>
+    <string name="vision_error_image">Could not read this image. Try a different image.</string>
+    <string name="vision_error_ink">Could not read the handwriting. Try a shorter line with larger letters.</string>
+    <string name="vision_error_picker">No image picker is available.</string>
+    <string name="vision_unavailable">Text recognition is unavailable in this build.</string>
+</resources>

@@ -3,8 +3,10 @@ package ly.anoma.hex.speech
 import android.app.ActivityManager
 import android.content.Context
 import android.content.res.AssetManager
+import android.os.Debug
 import android.util.Log
 import ly.anoma.hex.BuildConfig
+import ly.anoma.hex.diagnostics.wavSamples
 import ly.anoma.hex.typing.TypingModel
 import java.io.File
 import java.time.LocalDate
@@ -55,7 +57,7 @@ internal class LocalSpeech(private val app: Context) : Recognizer {
 }
 
 /** The one speech model in Hex's process, shared by the keyboard and Home. It loads when a dictation
- * starts (the downloaded model, else the bundled one, or Labs › Faster English dictation's for English),
+ * starts (the imported model, else the bundled one, or Labs › Faster English dictation's for English),
  * stays loaded between dictations and is freed after [KEEP_MS] without one, or when Android asks for
  * memory. Nothing runs while it waits. Loading one model frees the other. */
 internal object SpeechModel {
@@ -63,7 +65,7 @@ internal object SpeechModel {
     private val timer = Executors.newSingleThreadScheduledExecutor { Thread(it, "Hex speech model").apply { isDaemon = true } }
     private var pending: ScheduledFuture<*>? = null
     private var handle = 0L
-    /** The loaded model: the downloaded file's path, "" for the bundled one, null for none. */
+    /** The loaded model: the imported file's path, "" for the bundled one, null for none. */
     private var loaded: String? = null
     /** Faster English dictation's session, while it is the model loaded. */
     private var english = 0L
@@ -199,10 +201,9 @@ internal object SpeechModel {
         // whisper.cpp's timings belong to this decode only once one ran; with no model they are an earlier one's.
         if (handle != 0L) whisperRan = true
         var bytes = if (handle != 0L) Whisper.decode(handle, small, pcm, count, threads, language, translate, prompt, job) else null
-        // Unusable downloaded weights are removed and fall back to the bundled model.
+        // Fall back for this dictation without deleting an imported pack.
         if (bytes == null && small && abandoned != job) {
             unload()
-            ModelStore.small.delete(app)
             if (open(app, null)) { whisperRan = true; bytes = Whisper.decode(handle, false, pcm, count, threads, language, translate, prompt, job) }
         }
         return bytes?.decodeToString()?.trim()
@@ -236,7 +237,7 @@ internal object SpeechModel {
         }
     }
     /** Labs › Diagnostics' speed test with Faster English dictation's model, as an English dictation with that switch on
-     * runs it (its own thread count, SentenceEnds included); null when that model isn't downloaded or failed. Opening it
+     * runs it (its own thread count, SentenceEnds included); null when that pack isn't installed or failed. Opening it
      * frees today's model, as a dictation would; the timing starts once it is open. */
     @Synchronized fun measureEnglish(app: Context, pcm: ShortArray, job: Long): Measured? {
         if (ModelStore.english.installed(app) == null || openEnglish(app) != null) return null
@@ -248,6 +249,34 @@ internal object SpeechModel {
         keep()
         return (result as? EnglishResult.Text)?.let { Measured(true, wall, processor, LongArray(0), it.text) }
     }
+    /** Test one model at a time, without switching the chosen pack or recording a dictation. */
+    @Synchronized fun checkPack(app: Context, file: File?, faster: Boolean, pcm: ShortArray): PackCheck? {
+        release()
+        if (shortOfMemory(app)) return null
+        return try {
+            if (faster) {
+                requireNotNull(file)
+                english = Parakeet.load(file.absolutePath, threads)
+                if (english == 0L) return null
+                englishUsed = true
+            } else if (!open(app, file?.absolutePath)) return null
+
+            val start = System.nanoTime()
+            val bytes = if (faster) Parakeet.decode(english, pcm, pcm.size, null, -1L)
+                else Whisper.decode(handle, file != null, pcm, pcm.size, threads, "en", false, null, -1L)
+            val wallMs = (System.nanoTime() - start) / 1_000_000
+            val pssKiB = Debug.MemoryInfo().also(Debug::getMemoryInfo).totalPss
+            val words = bytes?.decodeToString()?.substringBefore('\n') ?: return null
+            PackCheck(wallMs, pssKiB, packPhraseMatches(words))
+        } catch (_: LinkageError) {
+            null
+        } finally {
+            release()
+        }
+    }
+
+    data class PackCheck(val wallMs: Long, val processPssKiB: Int, val phraseMatched: Boolean)
+
     /** [wallMs] and [cpuMs] (the whole process's processor time) cover the decode alone. */
     class Measured(val downloaded: Boolean, val wallMs: Long, val cpuMs: Long, val timings: LongArray, val text: String)
 
@@ -260,16 +289,13 @@ internal object SpeechModel {
 
     @Synchronized private fun release() { pending?.cancel(false); pending = null; unload(); freeEnglish() }
 
-    /** Returns whether the downloaded model is the one loaded. */
+    /** Returns whether the imported model is the one loaded. */
     private fun load(app: Context): Boolean {
         val installed = ModelStore.small.installed(app)?.absolutePath
         if (handle != 0L && loaded == (installed ?: "")) return installed != null
         unload(); freeEnglish()
         val path = ModelStore.small.verified(app)?.absolutePath
-        if (path != null) {
-            if (open(app, path)) return true
-            ModelStore.small.delete(app)
-        }
+        if (path != null && open(app, path)) return true
         open(app, null)
         return false
     }
@@ -289,6 +315,10 @@ internal object SpeechModel {
     /** Opens Faster English dictation's model, freeing today's; null when it is ready, else why it can't run. Its file is
      * hashed once per process ([ModelStore.verified]): one that is missing or fails goes unused, silently. */
     private fun openEnglish(app: Context): EnglishResult.Unavailable? {
+        if (ModelStore.english.installed(app) == null) {
+            freeEnglish()
+            return EnglishResult.Unavailable(Unready.NoFile)
+        }
         if (english != 0L) return null
         val file = ModelStore.english.verified(app) ?: return EnglishResult.Unavailable(Unready.NoFile)
         if (shortOfMemory(app)) return EnglishResult.Unavailable(Unready.LowMemory)
@@ -335,6 +365,16 @@ internal fun fastCoreMask(capacities: List<Int?>): Long {
     val fast = rated.withIndex().filter { (_, capacity) -> capacity * 2 >= top }
     if (fast.size == rated.size) return 0
     return fast.fold(0L) { mask, (core, _) -> mask or (1L shl core) }
+}
+
+/** Public-domain JFK excerpt from whisper.cpp's diagnostic clip, available in every build. */
+internal fun packTestSamples(app: Context): ShortArray? =
+    runCatching { app.assets.open("offline-model-test.wav").use { wavSamples(it.readBytes()) } }.getOrNull()
+
+/** A smoke test, allowing casing, punctuation and minor transcription differences. */
+internal fun packPhraseMatches(text: String): Boolean {
+    val words = text.lowercase().split(Regex("[^a-z]+"))
+    return "country" in words && ("ask" in words || "you" in words)
 }
 
 internal object Whisper {

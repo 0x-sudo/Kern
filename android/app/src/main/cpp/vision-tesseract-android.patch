@@ -1,0 +1,38 @@
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -453,7 +453,12 @@
+   endif()
+   # Check for required library. option -DLeptonica_DIR=path => cmake hint where
+   # to find leptonica
+-  find_package(Leptonica ${MINIMUM_LEPTONICA_VERSION} CONFIG)
++  if(TARGET leptonica)
++    set(Leptonica_FOUND TRUE)
++    set(Leptonica_LIBRARIES leptonica)
++  else()
++    find_package(Leptonica ${MINIMUM_LEPTONICA_VERSION} CONFIG)
++  endif()
+   if(NOT Leptonica_FOUND AND PKG_CONFIG_EXECUTABLE)
+     pkg_check_modules(Leptonica lept>=${MINIMUM_LEPTONICA_VERSION})
+     link_directories(${Leptonica_LIBRARY_DIRS})
+@@ -465,7 +470,9 @@
+   endif(NOT Leptonica_FOUND)
+   include_directories(${Leptonica_INCLUDE_DIRS})
+ 
+-  check_leptonica_tiff_support()
++  if(NOT DISABLE_TIFF)
++    check_leptonica_tiff_support()
++  endif()
+   if ((NOT LEPT_TIFF_RESULT EQUAL 0) AND LEPT_TIFF_COMPILE_SUCCESS)
+     message(NOTICE "Leptonica was build without TIFF support! Disabling TIFF support...")
+     set(DISABLE_TIFF ON)
+@@ -962,6 +969,10 @@
+ 
+ if(ANDROID)
+   add_definitions(-DANDROID)
++endif()
++
++# arm64 provides NEON without the legacy runtime CPU probe.
++if(ANDROID AND NOT ANDROID_ABI STREQUAL "arm64-v8a")
+   find_package(CpuFeaturesNdkCompat REQUIRED)
+   target_include_directories(
+     libtesseract

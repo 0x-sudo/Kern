@@ -1,14 +1,12 @@
 package ly.anoma.hex.speech
 
 import java.io.File
-import java.io.RandomAccessFile
 import java.time.LocalDate
 import kotlin.io.path.createTempDirectory
 import ly.anoma.hex.diagnostics.modelChoiceLines
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -171,24 +169,6 @@ class FastEnglishRoutingTest {
         assertEquals(Decoded("standard text", RanOn.NoFile), decoded)
         assertFalse(decoded.lowMemory)
         assertEquals(null, ModelStore.english.verifiedIn(createTempDirectory().toFile()))
-    }
-    @Test fun aFileFailingItsHashIsDeletedSoTheDownloadIsOfferedAgain() {
-        val dir = createTempDirectory().toFile()
-        // The right size, the wrong bytes: installed by size, refused by its SHA-256.
-        val file = File(dir, ModelStore.english.fileName)
-        RandomAccessFile(file, "rw").use { it.setLength(135_373_280L) }
-        assertNotNull(ModelStore.english.installedIn(dir))
-        assertEquals(null, ModelStore.english.verifiedIn(dir))
-        assertFalse(file.exists())
-        assertEquals(ModelStore.State.Available, ModelStore.english.state.value)
-    }
-    @Test fun theSpeechModelWaitsForWifiOnlyOnANetworkThatChargesForData() {
-        assertTrue(waitsForWifi(mobileDataChosen = false, unmetered = false))
-        assertFalse(waitsForWifi(mobileDataChosen = false, unmetered = true))
-        // The person chose mobile data: it goes ahead, and a resumed download doesn't ask again.
-        assertFalse(waitsForWifi(mobileDataChosen = true, unmetered = false))
-        // No network: it goes ahead and says there's no connection, as before.
-        assertFalse(waitsForWifi(mobileDataChosen = false, unmetered = null))
     }
     @Test fun shortOfMemoryTheSameAudioGoesToTodaysModel() {
         val pcm = ShortArray(48_000) { (it % 200).toShort() }
@@ -651,16 +631,16 @@ class ModelChoiceTest {
     @Test fun withTheLabOffNothingIsMeasuredOrDone() {
         assertFalse(ModelChoice.measures(labOn = false, offByHand = false, state = ModelChoiceState()))
         val decided = run(english(20) + slow(5))
-        assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = false, state = decided, fastEnglish = false,
-            offByHand = false, installed = false, downloading = false))
+        assertFalse(ModelChoice.shouldEnable(labOn = false, state = decided, fastEnglish = false,
+            offByHand = false, installed = false))
         assertEquals(listOf("Model choice: off; nothing measured or kept"), modelChoiceLines(false, false, false, ModelChoiceState()))
     }
     @Test fun turnedOffByHandItStaysOff() {
         val decided = run(english(20) + slow(5))
         assertFalse(ModelChoice.measures(labOn = true, offByHand = true, state = ModelChoiceState()))
-        // Faster English dictation turned off, or its download deleted, after the rule chose it: quiet for good.
-        for (installed in listOf(true, false)) assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = true, state = decided,
-            fastEnglish = false, offByHand = true, installed = installed, downloading = false))
+        // Faster English dictation turned off, or its pack deleted, after the rule chose it: quiet for good.
+        for (installed in listOf(true, false)) assertFalse(ModelChoice.shouldEnable(labOn = true, state = decided,
+            fastEnglish = false, offByHand = true, installed = installed))
     }
     @Test fun turningTheLabOnClearsAnEarlierOffByHand() {
         // Someone tried faster English dictation before this lab existed and turned it off: turning the lab on is a new
@@ -671,47 +651,29 @@ class ModelChoiceTest {
         assertFalse(offByHand)
         assertTrue(ModelChoice.measures(labOn = true, offByHand = offByHand, state = ModelChoiceState()))
         val decided = run(english(20) + slow(5))
-        assertEquals(OpenAction.TurnOnAndDownload, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = false,
-            offByHand = offByHand, installed = false, downloading = false))
+        assertTrue(ModelChoice.shouldEnable(labOn = true, state = decided, fastEnglish = false,
+            offByHand = offByHand, installed = true))
         // Turning the lab off doesn't undo an off by hand.
         assertTrue(ModelChoice.offByHandWhenLabTurned(on = false, offByHand = true))
     }
     @Test fun anOffByHandAfterTheLabIsOnIsKeptForGood() {
         val labOn = ModelChoice.offByHandWhenLabTurned(on = true, offByHand = false)
-        // The rule chose it; then the person turns faster English dictation off, or deletes its download.
+        // The rule chose it; then the person turns faster English dictation off, or deletes its pack.
         val offByHand = ModelChoice.offByHandWhenFasterEnglishTurned(on = false, offByHand = labOn)
         assertTrue(offByHand)
         // Turning it on again by hand doesn't clear that choice: only turning the lab on does.
         assertTrue(ModelChoice.offByHandWhenFasterEnglishTurned(on = true, offByHand = offByHand))
         val decided = run(english(20) + slow(5))
-        assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = false,
-            offByHand = offByHand, installed = false, downloading = false))
+        assertFalse(ModelChoice.shouldEnable(labOn = true, state = decided, fastEnglish = false,
+            offByHand = offByHand, installed = false))
         assertFalse(ModelChoice.measures(labOn = true, offByHand = offByHand, state = ModelChoiceState()))
     }
-    @Test fun openingHexTurnsItOnThenCarriesTheDownloadOn() {
+    @Test fun autoChoiceOnlyEnablesAnAlreadyInstalledPack() {
         val decided = run(english(20) + slow(5))
-        assertEquals(OpenAction.TurnOnAndDownload, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = false,
-            offByHand = false, installed = false, downloading = false))
-        // Back in Hex after a restart, a stopped download or one still waiting for Wi-Fi: asked again (it still waits).
-        assertEquals(OpenAction.Download, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = true,
-            offByHand = false, installed = false, downloading = false))
-        assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = true,
-            offByHand = false, installed = false, downloading = true))
-        assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = true, state = decided, fastEnglish = true,
-            offByHand = false, installed = true, downloading = false))
-        assertEquals(OpenAction.Nothing, ModelChoice.whenOpened(labOn = true, state = run(slow(5)), fastEnglish = false,
-            offByHand = false, installed = false, downloading = false))
-    }
-    @Test fun neitherModelDownloadsOnMobileDataByItself() {
-        // The rule's request and a tap both call ModelStore.download, which starts only when startsNow says so. On a network
-        // that charges for data (unmetered false) neither model starts until Use mobile data is chosen; on Wi-Fi it starts.
-        for (store in listOf(ModelStore.english, ModelStore.small)) {
-            assertFalse(store.startsNow(mobileDataChosen = false, unmetered = false))
-            assertTrue(store.startsNow(mobileDataChosen = true, unmetered = false))
-            assertTrue(store.startsNow(mobileDataChosen = false, unmetered = true))
-            // No network at all: it goes ahead and says there's no connection, as before.
-            assertTrue(store.startsNow(mobileDataChosen = false, unmetered = null))
-        }
+        assertFalse(ModelChoice.shouldEnable(labOn = true, state = decided, fastEnglish = false, offByHand = false, installed = false))
+        assertTrue(ModelChoice.shouldEnable(labOn = true, state = decided, fastEnglish = false, offByHand = false, installed = true))
+        assertFalse(ModelChoice.shouldEnable(labOn = true, state = decided, fastEnglish = true, offByHand = false, installed = true))
+        assertFalse(ModelChoice.shouldEnable(labOn = true, state = run(slow(5)), fastEnglish = false, offByHand = false, installed = true))
     }
     /** Real-length dictations at [ratios] (decode wall time ÷ speech kept), the model loaded before ✓, as the keyboard
      * reports them, each one through [ModelChoice.sample] and [ModelChoice.after] as the phone runs them. */

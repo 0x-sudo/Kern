@@ -22,6 +22,8 @@ internal object KeyClick {
     fun scalar(percent: Int): Float = 10f.pow((clamp(percent) - MAX) / 10f * DB_PER_TEN / 20f)
 
     fun play(context: Context, sound: Int, percent: Int?) {
+        val studio = StudioTheme.style(context)
+        if (studio.enabled && studio.silent) return
         val audio = context.getSystemService(AudioManager::class.java) ?: return
         if (percent == null) { audio.playSoundEffect(sound); return }
         if (touchSounds(context)) audio.playSoundEffect(sound, scalar(percent))

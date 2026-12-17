@@ -7,6 +7,8 @@ import android.text.InputType
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
 import java.util.concurrent.Executor
+import ly.anoma.hex.CorrectionStrength
+import ly.anoma.hex.TypingProfile
 import ly.anoma.hex.speech.DictationEdit
 import ly.anoma.hex.speech.DictationEdits
 import ly.anoma.hex.speech.DictationText
@@ -15,6 +17,7 @@ import ly.anoma.hex.speech.SpokenText
 import ly.anoma.hex.typing.AdaptiveTouch
 import ly.anoma.hex.typing.Correction
 import ly.anoma.hex.typing.FastTaps
+import ly.anoma.hex.typing.ExtraWords
 import ly.anoma.hex.typing.KeyGrid
 import ly.anoma.hex.typing.KeyPoint
 import ly.anoma.hex.typing.LearnedWords
@@ -98,6 +101,8 @@ internal class KeyboardEngine(
     private val fastTaps: () -> FastTaps? = { null },
     /** Labs › Keyboard › Learn new words: adds a spelling (and its model's language) to Android's personal dictionary. */
     private val learnWord: ((String, String) -> Unit)? = null,
+    private val readProfilePersonal: ((TypingModel, TypingProfile) -> PersonalWords)? = null,
+    private val completionLanguage: () -> String? = typingLanguage,
 ) {
     private companion object {
         /** The fix and the decoder's readings wait for this pause in typing: working them out costs a
@@ -109,7 +114,12 @@ internal class KeyboardEngine(
     private var pendingChip: Runnable? = null
     private val steady = SteadyStrip()
     var surface: KeyboardSurface? = null
-    private val models = HashMap<String, SpatialDecoder>()
+    private val models = HashMap<Pair<TypingProfile, String>, SpatialDecoder>()
+    private val personalLoads = HashMap<SpatialDecoder, Any>()
+    private var profile = TypingProfile.Chat
+    private var strength = CorrectionStrength.Correct
+    private var extraLanguage: String? = null
+    private val autocorrect get() = strength == CorrectionStrength.Correct
     private var word: TypingWord? = null
     private var editor: EditorInfo? = null
     // Whether the field reads words at all (suggestions, next words, swipes, tap correction) and whether it
@@ -122,9 +132,8 @@ internal class KeyboardEngine(
     // A field that keeps its own text (TYPE_NULL, a terminal's): nothing can be read back or edited as text, so
     // delete, the cursor and Enter go in as key events.
     private var keyEventEditor = false
-    // A field that asks not to be learned from (IME_FLAG_NO_PERSONALIZED_LEARNING): suggestions stay, but
-    // nothing typed there is remembered (an undone correction, an emoji pick).
-    var learnsTyping = true
+    // Protected fields never enable any learning path, including the emoji picker's recents.
+    var learnsTyping = false
         private set
     private var prefix = ""
     private var expectedCaret = -1
@@ -250,7 +259,7 @@ internal class KeyboardEngine(
     private val continuation = DictationContinuation()
     // Labs › Learn from my fixes: the dictation just inserted, followed by anchors until it settles (60 s, a new
     // dictation, or leaving the field). It holds text only in memory and reports only what it saw in place.
-    private val tracker = DictationTracker(target, clock) { learned?.invoke(it) }
+    private val tracker = DictationTracker(target, clock) { if (learnsTyping) learned?.invoke(it) }
     private val checkDictation = object : Runnable {
         override fun run() {
             tracker.observe()
@@ -274,32 +283,60 @@ internal class KeyboardEngine(
     private var toldSwipe = false
 
     @JvmOverloads
-    fun startInput(attribute: EditorInfo, keepState: Boolean = false) {
+    fun startInput(attribute: EditorInfo, keepState: Boolean = false, profile: TypingProfile = TypingProfile.Chat) {
         if (keepState) {
             editor = attribute
             selStart = attribute.initialSelStart; selEnd = attribute.initialSelEnd
             return
         }
-        tracker.finish()
+        val field = FieldTyping.of(attribute.inputType, attribute.imeOptions)
+        if (field.secure || !field.learns || profile == TypingProfile.Private) learnsTyping = false
+        tracker.finish(); main?.removeCallbacks(checkDictation)
         edited()
+        emojiQuery = null
+        swiping = false
         // The previous field's word, composing region and all, is gone with it.
         composing = false; composingStart = -1
         editor = attribute
-        val field = FieldTyping.of(attribute.inputType, attribute.imeOptions)
-        secure = field.secure
-        wordField = field.words
-        correctingField = field.corrects
-        exactField = field.exact
-        keyEventEditor = field.keyEvents
-        learnsTyping = field.learns
+        configureProfile(field, profile)
         resetTyping(); word = null; clearSpaces(); forgetSwipe(); toldSwipe = false
-        adaptive = adaptiveTouch(); adaptive?.beginSession()
-        fast = fastTaps()
         pad = Pad.of(attribute.inputType)
         symbols = pad != null
         more = false; shift.reset()
         selStart = attribute.initialSelStart; selEnd = attribute.initialSelEnd
         refreshCaps(force = true)
+        showStrip(emptyList())
+    }
+
+    private fun configureProfile(field: FieldTyping, profile: TypingProfile) {
+        this.profile = profile
+        secure = field.secure || !field.learns || profile == TypingProfile.Private
+        if (secure) personalLoads.clear()
+        strength = if (secure) CorrectionStrength.Literal else feedback.correctionStrength(profile)
+        val literal = strength == CorrectionStrength.Literal
+        wordField = field.words && !literal
+        correctingField = field.corrects && !literal
+        exactField = field.exact || literal
+        keyEventEditor = field.keyEvents
+        learnsTyping = field.learns && !secure
+        adaptive = if (wordField && profile == TypingProfile.Chat) adaptiveTouch() else null
+        adaptive?.beginSession()
+        fast = if (wordField && profile == TypingProfile.Chat) fastTaps() else null
+    }
+
+    /** A manual choice must discard everything that could be offered by the previous profile. */
+    fun profileChanged(profile: TypingProfile) {
+        val info = editor ?: return
+        learnsTyping = false
+        tracker.finish(); main?.removeCallbacks(checkDictation)
+        adaptive?.forget()
+        emojiQuery = null
+        swiping = false
+        edited(); resetTyping(); clearSpaces(); showStrip(emptyList())
+        configureProfile(FieldTyping.of(info.inputType, info.imeOptions), profile)
+        refreshCaps(force = true)
+        configureTyping()
+        surface?.toolsChanged()
     }
 
     fun updateSelection(oldSelStart: Int, oldSelEnd: Int, newSelStart: Int, newSelEnd: Int) {
@@ -403,11 +440,30 @@ internal class KeyboardEngine(
     /** The clipboard changed: the strip's Paste tool comes or goes at once. */
     fun clipboardChanged() { surface?.toolsChanged() }
 
-    /** Android's personal dictionary changed: every loaded language reads it again, off the main thread. */
-    fun personalWordsChanged() { for (decoder in models.values) loadPersonal(decoder) }
-    private fun loadPersonal(decoder: SpatialDecoder) {
-        val read = readPersonal ?: return
-        background.execute { decoder.personal = read(decoder.model) }
+    /** Refresh the visible dictionary; other languages reload on next use. */
+    fun personalWordsChanged(owner: TypingProfile? = null) {
+        for ((key, decoder) in models) {
+            if (owner != null && key.first != owner) continue
+            personalLoads.remove(decoder)
+            decoder.personal = null
+            if (!secure && word?.decoder === decoder) loadPersonal(decoder, key.first)
+        }
+    }
+
+    private fun loadPersonal(decoder: SpatialDecoder, owner: TypingProfile) {
+        if (readProfilePersonal == null && readPersonal == null) return
+        val ticket = Any()
+        personalLoads[decoder] = ticket
+        background.execute {
+            val personal = readProfilePersonal?.invoke(decoder.model, owner) ?: readPersonal?.invoke(decoder.model)
+            val apply = Runnable {
+                if (personalLoads[decoder] !== ticket) return@Runnable
+                personalLoads.remove(decoder)
+                decoder.personal = personal
+                word?.takeIf { !secure && it.decoder === decoder }?.let { showSuggestions(it) }
+            }
+            main?.post(apply) ?: apply.run()
+        }
     }
 
     // The caps mode the field last answered, for this cursor, this mask and this edit: a space asks for the next words it
@@ -424,7 +480,7 @@ internal class KeyboardEngine(
         if (!feedback.autoCapitalize) return false
         val mask = (editor?.inputType ?: 0) and
             (InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS or InputType.TYPE_TEXT_FLAG_CAP_WORDS or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES)
-        if (emojiQuery != null || secure || mask == 0) return false
+        if (emojiQuery != null || secure || strength == CorrectionStrength.Literal || mask == 0) return false
         // A field that never told us where its cursor is has no "same cursor" to keep: ask it every time.
         if (selStart < 0) return target.capsMode(mask) != 0
         if (capsCaret == selStart && capsMask == mask && capsEdits == edits) return capsAnswer
@@ -511,13 +567,13 @@ internal class KeyboardEngine(
     // It learns only where autocorrect reads words: a field that takes corrections and lets Hex learn, never a password
     // or a terminal, with Autocorrect and Spatial autocorrect on and a typing model of the layout's own.
     private val teacher get() = adaptive?.takeIf {
-        correctingField && learnsTyping && !secure && !keyEventEditor && feedback.autocorrect && feedback.spatial &&
+        correctingField && learnsTyping && !secure && !keyEventEditor && autocorrect && feedback.spatial &&
             word?.standIn == false
     }
     /** Labs › Keyboard › Adaptive touch was turned on or off: the word in progress reads with it, or without it, now. */
     fun adaptiveTouchChanged() {
         adaptive?.save(); adaptive?.forget()
-        adaptive = adaptiveTouch()
+        adaptive = if (wordField && profile == TypingProfile.Chat) adaptiveTouch() else null
         word?.adaptive = adaptive
     }
     // What a space, mark or Return tells Adaptive touch about the word it ends, [before] the text still ending in it: the
@@ -537,11 +593,14 @@ internal class KeyboardEngine(
     // Labs › Keyboard › Looser fast taps while it is on: fast taps read looser, tuned only where Adaptive touch learns.
     private var fast: FastTaps? = null
     private val tuner get() = fast?.takeIf {
-        correctingField && learnsTyping && !secure && !keyEventEditor && feedback.autocorrect && feedback.spatial &&
+        correctingField && learnsTyping && !secure && !keyEventEditor && autocorrect && feedback.spatial &&
             word?.standIn == false
     }
     /** Labs › Keyboard › Looser fast taps was turned on or off: the next taps read with it, or without it. */
-    fun fastTapsChanged() { fast = fastTaps(); word?.fastTaps = fast }
+    fun fastTapsChanged() {
+        fast = if (wordField && profile == TypingProfile.Chat) fastTaps() else null
+        word?.fastTaps = fast
+    }
     /** Looser fast taps' saved gain changed (reset in Settings, or its own step): the keys read with [saved] now. */
     fun fastTapsGainChanged(saved: Double) { fast?.retune(saved) }
     // A key went in now: how fast it came after the last one (0 with Looser fast taps off).
@@ -556,9 +615,10 @@ internal class KeyboardEngine(
         val layout = layoutLanguage()
         val language = typing ?: layout.layoutCode
         val standIn = typing == null
-        literalLayout = typing == null && !layout.hasModel
+        extraLanguage = if (wordField) completionLanguage() else null
+        literalLayout = typing == null && (!layout.hasModel || KeyDesign.current?.supportsTyping == false)
         val active = word
-        if (wordField && keepWord && active != null && active.standIn == standIn && active.decoder.model.language == language &&
+        if (wordField && !literalLayout && keepWord && active != null && active.standIn == standIn && active.decoder.model.language == language &&
             active.spatial == feedback.spatial && active.token.isNotEmpty() && wordBeforeCursorMatches(active)) {
             active.addsCapitals = feedback.autoCapitalize
             showPlane(); showSuggestions(active); return
@@ -566,7 +626,9 @@ internal class KeyboardEngine(
         resetTyping()
         word = if (wordField && !literalLayout) {
             try {
-                TypingWord(models.getOrPut(language) { loadDecoder(language).also(::loadPersonal) }, feedback.spatial)
+                val decoder = models.getOrPut(profile to language) { loadDecoder(language) }
+                if (decoder.personal == null && decoder !in personalLoads) loadPersonal(decoder, profile)
+                TypingWord(decoder, feedback.spatial)
                     .also {
                         it.standIn = standIn
                         it.suggestSwearWords = feedback.suggestSwearWords
@@ -594,14 +656,14 @@ internal class KeyboardEngine(
             val pause = correctingField && !w.standIn && canEndWord()
             val token = w.token
             val typed = shown(Suggestion(token, Suggestion.Kind.Typed))
-            showWord(token, Suggestion.withEmoji(w.strip(autocorrect = false).map(::shown), emojiFor(w)),
+            showWord(token, Suggestion.withEmoji(completions(w, w.strip(autocorrect = false)).map(::shown), emojiFor(w)),
                 if (pause) typed else null, early = pause)
             if (!pause) return
-            val fixes = feedback.autocorrect
+            val fixes = autocorrect
             pendingChip = Runnable {
                 pendingChip = null
-                if (word === w && w.token == token) showWord(token, Suggestion.withEmoji(w.strip(fixes, nearWords = true).map {
-                    if (it.kind == Suggestion.Kind.Fix && feedback.blocked(w.decoder.model.language, token, it.text))
+                if (word === w && w.token == token) showWord(token, Suggestion.withEmoji(completions(w, w.strip(fixes, nearWords = true)).map {
+                    if (it.kind == Suggestion.Kind.Fix && feedback.blocked(w.decoder.model.language, token, it.text, profile))
                         Suggestion(it.text, Suggestion.Kind.Word) else it
                 }.map(::shown), emojiFor(w)), typed)
             }.also { main?.postDelayed(it, CHIP_PAUSE_MS) ?: it.run() }
@@ -610,6 +672,20 @@ internal class KeyboardEngine(
         val b = if (w != null && !symbols && selStart == selEnd) before() else null
         showPredictions(if (b != null && w?.startsWord(b) == true && TypingWord.boundary(b.lastOrNull())) b else null)
     }
+    private fun completions(w: TypingWord, slots: List<Suggestion>): List<Suggestion> {
+        val candidates = if (strength == CorrectionStrength.Suggest) slots.map {
+            if (it.kind == Suggestion.Kind.Fix) it.copy(kind = Suggestion.Kind.Word) else it
+        } else slots
+        val language = extraLanguage ?: return candidates
+        val extra = ExtraWords.suggest(w.token, language, w.contextWord).firstOrNull { text ->
+            !text.equals(w.token, ignoreCase = true) && candidates.none { it.text.equals(text, ignoreCase = true) } &&
+                !w.decoder.model.neverSuggest.blocks(text, feedback.suggestSwearWords, -1)
+        } ?: return candidates
+        val required = candidates.filter { it.kind == Suggestion.Kind.Typed || it.kind == Suggestion.Kind.Fix }
+        val others = candidates.filter { it.kind != Suggestion.Kind.Typed && it.kind != Suggestion.Kind.Fix }
+        return (required + Suggestion(extra, Suggestion.Kind.Word) + others).take(Suggestion.SLOTS)
+    }
+
     /** The word being typed's strip, its words kept in their slots ([SteadyStrip]). */
     private fun showWord(token: String, slots: List<Suggestion>, typed: Suggestion?, early: Boolean = false) =
         surface?.shown(steady.arrange(token, slots, typed, early))
@@ -681,7 +757,7 @@ internal class KeyboardEngine(
      * while autocorrect is on in a word field on the letters page, never in a URL field, and never with caps lock. */
     fun likelierLetter(hit: Char, near: Map<Char, Double>, keys: Collection<Char>): Char {
         val w = word ?: return hit
-        if (emojiQuery != null || w.standIn || exactField || near.isEmpty() || symbols || shift.locked || !feedback.autocorrect || !target.connected) return hit
+        if (emojiQuery != null || w.standIn || exactField || near.isEmpty() || symbols || shift.locked || !autocorrect || !target.connected) return hit
         return w.likelierKey(hit, near, keys)
     }
     /** Shift as the keys show it: letters type capitals while it is on or held. */
@@ -721,6 +797,7 @@ internal class KeyboardEngine(
     /** A letter key typed [text] at (x, y) on [grid]'s keys; [explicit] when it was a held option, [aimed] false when the
      * touch slid onto the key, so where it went down says nothing of where you aim. */
     fun letter(text: String, x: Double, y: Double, grid: KeyGrid, explicit: Boolean = false, aimed: Boolean = true) {
+        if (text.length != 1) { type(text); return }
         if (searched(text)) return
         if (!target.connected) return
         val speed = keyIn()
@@ -731,6 +808,7 @@ internal class KeyboardEngine(
         if (w.token.isEmpty()) {
             val b = takeHeldSpace(before())
             prefix = b.takeLast(40); w.reset(b)
+            extraLanguage?.let { ExtraWords.prepareContext(it, w.contextWord) }
             if (!w.startsWord(b) || !canEndWord()) { type(text); return }
         }
         clearSpaces()
@@ -769,6 +847,7 @@ internal class KeyboardEngine(
         if (w.token.isEmpty()) {
             b = takeHeldSpace(b)
             prefix = b.takeLast(40); w.reset(b)
+            extraLanguage?.let { ExtraWords.prepareContext(it, w.contextWord) }
         }
         clearSpaces()
         // Longer than the word the keys read: the letter goes in as text, and the word in progress is left as typed.
@@ -833,6 +912,18 @@ internal class KeyboardEngine(
         if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + 1)
         return advanceBefore(before, 0, " ")
     }
+    val typedWord get() = word?.token.orEmpty()
+
+    fun replaceReviewed(anchor: EditAnchor, result: String): Boolean {
+        if (secure || !target.connected) return false
+        val ok = if (anchor.selected) {
+            endComposing()
+            target.selected() == anchor.original && commitToTarget(result)
+        } else replace(anchor.original, result)
+        if (ok) pasted()
+        return ok
+    }
+
     private fun replace(old: String, new: String): Boolean {
         if (secure || !target.connected) return false
         // A physical keyboard's word is composing text: it becomes plain text before it is replaced, so the delete and
@@ -845,7 +936,12 @@ internal class KeyboardEngine(
         val base = selStart
         target.beginBatch()
         val ok = try {
-            (old.isEmpty() || target.deleteBefore(old.length)) && target.commit(new)
+            if (old.isNotEmpty() && !target.deleteBefore(old.length)) false
+            else if (target.commit(new)) true
+            else {
+                if (old.isNotEmpty()) target.commit(old)
+                false
+            }
         } finally { target.endBatch() }
         if (ok && selectionSeq == seq && hadKnown) {
             val caret = (base - old.length).coerceAtLeast(0) + new.length
@@ -879,7 +975,7 @@ internal class KeyboardEngine(
         // Adaptive touch: a pick of the same length teaches the letters it changed, and tapping what was typed over the
         // fix space would make teaches all of them.
         teacher?.let { t ->
-            if (old.isNotEmpty()) t.picked(old, text, overCorrection = text == old && feedback.autocorrect && correctingField &&
+            if (old.isNotEmpty()) t.picked(old, text, overCorrection = text == old && autocorrect && correctingField &&
                 w.replacement() != null, before = b)
         }
         // Labs › Keyboard › Learn new words: what was typed, tapped as typed, is a spelling you keep.
@@ -925,7 +1021,7 @@ internal class KeyboardEngine(
     /** Whether Labs › Keyboard › Smart quotes applies at the cursor: its toggle on, in a plain text
      * field, and not in a password, email, URL or TYPE_NULL field (a terminal), whose text must keep
      * the straight quotes it has always taken. */
-    private fun smartQuotesHere(): Boolean = feedback.smartQuotes && plainTextField()
+    private fun smartQuotesHere(): Boolean = strength != CorrectionStrength.Literal && feedback.smartQuotes && plainTextField()
 
     /** Labs › Keyboard › Closing quotes take the space (#3001): a " or ” typed while a quote is open in the
      * paragraph replaces the one space before the cursor, whoever typed it ("see you soon " then " gives
@@ -945,7 +1041,7 @@ internal class KeyboardEngine(
 
     /** A plain text field: not a password, email, URL or TYPE_NULL field (a terminal). */
     private fun plainTextField(): Boolean {
-        if (secure) return false
+        if (secure || strength == CorrectionStrength.Literal) return false
         val type = editor?.inputType ?: 0
         return (type and InputType.TYPE_MASK_CLASS) == InputType.TYPE_CLASS_TEXT && FieldKind.of(type) == FieldKind.Text
     }
@@ -960,6 +1056,8 @@ internal class KeyboardEngine(
         endComposing()
         val now = clock()
         val b = before()
+        if (!secure && learnsTyping && !exactField && !keyEventEditor && selStart == selEnd &&
+            ';' in b && (surface as? KeyboardView)?.expandTrigger(b) == true) return
         when {
             // The text after the cursor already separates the picked word: the first space keeps the held
             // space for the next word, and a second one goes in.
@@ -972,7 +1070,7 @@ internal class KeyboardEngine(
                 return
             }
             sameAnchor(pickedAnchor, b) -> { clearSpaces(); spaceAnchor = b; spaceAt = now; showPredictions(b); return }
-            (word != null || (wordField && literalLayout)) && !exactField && sameAnchor(spaceAnchor, b) &&
+            autocorrect && (word != null || (wordField && literalLayout)) && !exactField && sameAnchor(spaceAnchor, b) &&
                 now - spaceAt <= SpaceRules.DOUBLE_SPACE_MS && SpaceRules.periodFits(b) -> {
                 clearSpaces()
                 if (replace(" ", ". ")) { resetTyping(); showPredictions(advanceBefore(b, 1, ". ")); inputDone(); return }
@@ -984,8 +1082,8 @@ internal class KeyboardEngine(
         val w = word
         if (w != null && !symbols && !exactField && canEndWord() && !afterSwipe) {
             val old = w.token; val lang = w.decoder.model.language
-            // Your text replacements first, whatever autocorrect is set to; they never offer an undo.
-            val swap = w.textReplacement(b)
+            // Suggest shows text replacements as choices. Correct applies them before model corrections.
+            val swap = if (autocorrect) w.textReplacement(b) else null
             if (swap != null) {
                 val inserted = smartWord(swap.replacement) + " "
                 if (replace(swap.original, inserted)) {
@@ -995,11 +1093,12 @@ internal class KeyboardEngine(
                     return
                 }
             }
-            if (feedback.autocorrect && correctingField && old.isNotEmpty() && wordBeforeCursorMatches(w, b)) {
+            if (autocorrect && correctingField && old.isNotEmpty() && wordBeforeCursorMatches(w, b)) {
                 val speed = w.speed
-                val fix = w.finish(' ', point, grid, ::smartWord) { orig, repl -> feedback.blocked(lang, orig, repl) }
+                val fix = w.finish(' ', point, grid, ::smartWord) { orig, repl -> feedback.blocked(lang, orig, repl, profile) }
                 if (fix != null && replace(fix.original, fix.replacement + " ")) {
                     cancelChip()
+                    (surface as? KeyboardView)?.corrected()
                     undo = Undo(lang, fix.original, fix.replacement, speed)
                     if (expectedCaret >= 0) recordExpectedCaret(expectedCaret + fix.replacement.length + 1 - fix.original.length)
                     teachEnd(b, fix); w.reset()
@@ -1082,7 +1181,7 @@ internal class KeyboardEngine(
         clearSpaces()
         val w = word
         if (mark && w != null && pad == null && !exactField && canEndWord() && !afterSwipe) {
-            val swap = w.textReplacement(text)
+            val swap = if (autocorrect) w.textReplacement(text) else null
             if (swap != null) {
                 val inserted = smartWord(swap.replacement) + value
                 if (replace(swap.original, inserted)) {
@@ -1090,15 +1189,16 @@ internal class KeyboardEngine(
                     showPredictions(advanceBefore(text, swap.original.length, inserted)); inputDone(); return
                 }
             }
-            if (feedback.autocorrect && correctingField && w.token.isNotEmpty() && wordBeforeCursorMatches(w, text)) {
+            if (autocorrect && correctingField && w.token.isNotEmpty() && wordBeforeCursorMatches(w, text)) {
                 val lang = w.decoder.model.language
                 val speed = w.speed
-                val fix = w.finish(value[0], commit = ::smartWord) { orig, repl -> feedback.blocked(lang, orig, repl) }
+                val fix = w.finish(value[0], commit = ::smartWord) { orig, repl -> feedback.blocked(lang, orig, repl, profile) }
                 if (fix != null && replace(fix.original, fix.replacement + value)) {
                     cancelChip()
                     val caretBase = if (expectedCaret >= 0) expectedCaret else selStart
                     teachEnd(text, fix)
                     w.reset()
+                    (surface as? KeyboardView)?.corrected()
                     undo = Undo(lang, fix.original, fix.replacement, speed, trailing = value)
                     if (caretBase >= 0) recordExpectedCaret(caretBase + fix.replacement.length + value.length - fix.original.length)
                     showPredictions(advanceBefore(text, fix.original.length, fix.replacement + value))
@@ -1171,7 +1271,7 @@ internal class KeyboardEngine(
         val b = if (keyEventEditor) "" else before()
         // A text replacement that ends the text goes in before the line break or the editor's action;
         // teach adaptive touch before resetting the word in progress.
-        val swap = word?.takeIf { !keyEventEditor && canEndWord() }?.textReplacement(b)
+        val swap = word?.takeIf { strength == CorrectionStrength.Correct && !keyEventEditor && canEndWord() }?.textReplacement(b)
         val afterSwap = if (swap != null && replace(swap.original, smartWord(swap.replacement))) {
             teachEnd(b, swap)
             advanceBefore(b, swap.original.length, smartWord(swap.replacement))
@@ -1230,6 +1330,17 @@ internal class KeyboardEngine(
         commitToTarget(""); resetTyping(); showStrip(emptyList())
     }
 
+    /** Delete only the text confirmed by the gesture; the caller can now offer an undo for it. */
+    fun deleteSelection(expected: String): Boolean {
+        if (secure || keyEventEditor || emojiQuery != null || !target.connected ||
+            expected.length !in 1..4096 || target.selected() != expected) return false
+        tracker.keyboardRemoved()
+        edited(); adaptive?.forget()
+        val committed = commitToTarget("")
+        resetTyping(); clearSpaces(); showStrip(emptyList())
+        return committed
+    }
+
     /** Dictation starts: the word in progress is left as typed. The signed dictation before still makes this
      * one stand alone, so its continuation is kept. The dictation before is judged now, before this one's text
      * reaches the field. */
@@ -1254,9 +1365,9 @@ internal class KeyboardEngine(
      * spaced onto the signature line. */
     fun insertDictation(text: String, language: String?, signature: Boolean = false, heard: String? = null,
                         learn: Boolean = false) {
-        if (!target.connected) return
+        if (secure || !target.connected) return
         endComposing()
-        val before = if (secure) null else target.before(maxOf(64, continuation.reach))
+        val before = target.before(maxOf(64, continuation.reach))
         // The lab's anchors; off, the single character spacing has always read.
         val after = target.after(if (learn) DictationTracker.anchorLength else 1)
         val standalone = continuation.standalone(before)
@@ -1266,7 +1377,7 @@ internal class KeyboardEngine(
             // the speech side's short list: a word it has in lowercase and the books rarely capitalise
             // loses Whisper's capital; a name, or a word with a spelling of its own ("ChatGPT"), keeps it (iOS asks
             // UITextChecker the same).
-            val model = models[if (language == "no") "nb" else language]?.model
+            val model = models[profile to (if (language == "no") "nb" else language)]?.model
             if (model == null) SpokenText.continuing(text, before, language)
             else SpokenText.continuing(text, before, language) {
                 model.index(it) >= 0 && (model.capitals?.percent(it) ?: -1) < 50 && model.spellings?.of(it) == null
@@ -1281,6 +1392,7 @@ internal class KeyboardEngine(
         if (result.isNotEmpty() && commitToTarget(result)) {
             adaptive?.forget()
             continuation.record(if (signature) result else null)
+            (surface as? KeyboardView)?.insertedSpeech(result)
             if (!secure) offerUndo(Dictated(result, target.after(16).orEmpty()))
             val words = DictationText.words(result).size
             // A signed dictation carries a line Hex added, not just what was said: it is never tracked.
@@ -1318,7 +1430,7 @@ internal class KeyboardEngine(
         val b = before()
         if (!endsWith(last.committed) || !replace(last.committed, last.original)) return false
         // A no-learning field still takes the undo; only the rejection is not remembered for next time.
-        if (learnsTyping) feedback.undo(last.language, last.original, last.replacement)
+        if (learnsTyping) feedback.undo(last.language, last.original, last.replacement, profile)
         // Adaptive touch: the word kept as typed over the fix teaches where its taps meant to go.
         teacher?.undone(last.original)
         // Looser fast taps: an undone correction of a fast word says its taps were read too loosely.
@@ -1493,10 +1605,13 @@ internal class KeyboardEngine(
 
     /** Right after a swipe, delete takes back its whole word, as Gboard's does: the space before it stays, the strip
      * offers the word again, and the next swipe there types its next reading. */
-    private fun deleteSwiped(): Boolean {
+    val canUndoSwipe get() = !secure && swiped != null && !hasSelection() && sameAnchor(swipeAnchor, before())
+    fun undoSwipe() { if (canUndoSwipe) deleteSwiped(whole = true) }
+
+    private fun deleteSwiped(whole: Boolean = false): Boolean {
         val s = swiped ?: return false
         val b = before()
-        if (!SwipeText.takesBack(b, swipeAnchor, s.word, feedback.swipeDeleteLetters) || !replace(s.word, "")) return false
+        if (!SwipeText.takesBack(b, swipeAnchor, s.word, !whole && feedback.swipeDeleteLetters) || !replace(s.word, "")) return false
         adaptive?.forget()
         if (dictated != null) offerUndo(null)
         continuation.clear(); clearSpaces(); resetTyping()

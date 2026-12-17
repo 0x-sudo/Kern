@@ -25,13 +25,7 @@ internal data class ModelChoiceState(val ratios: List<Double> = emptyList(), val
 internal class ChoiceSample(val englishRoutable: Boolean, val keptMs: Long, val decodeMs: Long, val model: ModelAtTick,
                             val retried: Boolean)
 
-/** What opening Hex does about the rule's choice. */
-internal enum class OpenAction { Nothing, TurnOnAndDownload, Download }
-
-/** Labs › Pick the English model for this phone (off by default): Hex times English dictations on the standard model and,
- * when they are slow on this phone, turns on faster English dictation and downloads its model the next time Hex is opened,
- * waiting for Wi-Fi. One way: once chosen it stays chosen, and only the person turns it off. The keyboard only records
- * ([after]); acting is [whenOpened]'s, from a Hex screen. */
+/** An opt-in rule based on local dictation timings. It can enable a Parakeet pack that the user already imported. */
 internal object ModelChoice {
     /** Seconds of decoding per second of speech, on the median of the last [SAMPLES]: at or above it, it is slow here. */
     const val THRESHOLD = 0.5
@@ -78,22 +72,15 @@ internal object ModelChoice {
             next.copy(decidedDay = today, decidedMedian = median) else next
     }
 
-    /** What opening Hex does ([ModelChoiceStore.opened], from MainActivity's onResume only): nothing with the lab off,
-     * before a choice, or after faster English dictation was turned off by hand; else turn faster English dictation on and
-     * download its model, or carry on a download that isn't running ([downloading]) or done. */
-    fun whenOpened(labOn: Boolean, state: ModelChoiceState, fastEnglish: Boolean, offByHand: Boolean,
-                   installed: Boolean, downloading: Boolean): OpenAction = when {
-        !labOn || !state.decided || offByHand -> OpenAction.Nothing
-        !fastEnglish -> OpenAction.TurnOnAndDownload
-        !installed && !downloading -> OpenAction.Download
-        else -> OpenAction.Nothing
-    }
+    /** Standard dictation stays available until the user installs Parakeet. */
+    fun shouldEnable(labOn: Boolean, state: ModelChoiceState, fastEnglish: Boolean, offByHand: Boolean, installed: Boolean) =
+        labOn && state.decided && !fastEnglish && !offByHand && installed
 
     /** Faster English dictation's by-hand off after the lab is switched: turning it on is a new request, so an earlier off
      * (perhaps from before the lab existed) no longer holds it back; turning it off changes nothing. */
     fun offByHandWhenLabTurned(on: Boolean, offByHand: Boolean) = if (on) false else offByHand
 
-    /** The same after faster English dictation's own switch or Delete download: off is the person's choice, kept for good. */
+    /** The same after faster English dictation's own switch or pack removal: off is the person's choice, kept for good. */
     fun offByHandWhenFasterEnglishTurned(on: Boolean, offByHand: Boolean) = if (on) offByHand else true
 
     fun median(values: List<Double>): Double? {
@@ -145,17 +132,13 @@ internal class ModelChoiceStore(context: Context) {
         edit.apply()
     }
 
-    /** Hex was opened ([MainActivity]'s onResume, never the keyboard or an [OfflineScreen]): acts on a choice. The download
-     * is [ModelStore.english]'s, which waits for Wi-Fi on a network that charges for data. */
+    /** Apply a local choice from Settings or when MainActivity resumes. */
     fun opened() {
-        val store = ModelStore.english
-        val action = ModelChoice.whenOpened(speech.pickModel, state, speech.fastEnglish, speech.fastEnglishOffByHand,
-            store.installed(app) != null, store.state.value.let { it is ModelStore.State.Loading || it == ModelStore.State.WaitingForWifi })
-        if (action == OpenAction.TurnOnAndDownload) speech.fastEnglish = true
-        if (action != OpenAction.Nothing) store.download(app)
+        if (ModelChoice.shouldEnable(speech.pickModel, state, speech.fastEnglish, speech.fastEnglishOffByHand,
+                ModelStore.english.installed(app) != null)) speech.fastEnglish = true
     }
 
-    /** The lab turned off: its numbers go, file and all. A setting or download it already made stays, as Labs shows it. */
+    /** The lab turned off: its numbers go, file and all. An already enabled pack stays enabled. */
     fun clear() {
         prefs.edit().clear().commit()
         app.deleteSharedPreferences(FILE)

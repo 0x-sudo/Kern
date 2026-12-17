@@ -22,10 +22,10 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
+import ly.anoma.hex.BuildConfig
 import ly.anoma.hex.R
 import ly.anoma.hex.speech.SpeechPhase
 import ly.anoma.hex.typing.Suggestion
-import ly.anoma.hex.useInter
 import kotlin.math.ceil
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -43,9 +43,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private fun dp(value: Int) = (value * density).roundToInt()
     private fun px(value: Float) = (value * density).roundToInt()
     private fun color(id: Int) = context.getColor(id)
-    private val ink = color(R.color.ink)
-    private val quiet = color(R.color.quiet)
-    private val key = color(R.color.key)
+    private val paints = host.paints
+    private val ink = paints.stripInk
+    private val quiet = paints.stripQuiet
+    private val key = paints.stripChip
+    private val wordSize = if (paints.studioEnabled) paints.studio.stripSize.toFloat() else StripText.SIZE
     private val landscape = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
     val stripHeight = px(if (landscape) KeyboardMetrics.STRIP_LANDSCAPE else KeyboardMetrics.STRIP)
     private val centre = px(if (landscape) KeyboardMetrics.STRIP_CENTER_LANDSCAPE else KeyboardMetrics.STRIP_CENTER)
@@ -65,10 +67,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     // Pinned suggestions may not scroll (Android's inline contract), so they sit at the area's edge.
     private val inlinePinned = LinearLayout(context)
     private val slotViews = List(3) { FrameLayout(context) }
-    private val words = List(3) { Word(context) }
+    private val words = List(3) { Word(context, wordSize) }
     private val measurePaint = TextPaint()
     private val dividers = List(2) { View(context) }
     private var offered = arrayOfNulls<String>(3)
+    private var correctionSlot = -1
     private val menuKey = TextView(context)
     // The tools in the hint's place while the strip has nothing else to show (Labs › Keyboard ›
     // Keyboard tools): emoji, paste, Hex's Keyboard settings and undo of the last autocorrection.
@@ -102,7 +105,21 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private val copyExpired = Runnable { update() }
 
     private val well = FrameLayout(context)
-    private val scope = DotScopeView(context)
+    private val scope = DotScopeView(context, ink)
+    private val fragment = TextView(context).apply {
+        gravity = Gravity.CENTER_VERTICAL
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.START
+        textSize = 14f
+        setTextColor(ink)
+        visibility = GONE
+    }
+
+    fun draft(text: String?) {
+        fragment.text = text
+        fragment.visibility = if (text == null) GONE else VISIBLE
+        scope.visibility = if (text == null) VISIBLE else INVISIBLE
+    }
     private val cancelKey = FrameLayout(context)
     private val hexKey = FrameLayout(context)
     private val hexFace = View(context)
@@ -129,15 +146,16 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private var originX = 0f
     private var originY = 0f
     private val slide = 10 * density
-    private val hold = Runnable { if (tracking) held = ime.beginSpeech() }
+    private val hold = Runnable { if (tracking && BuildConfig.VOICE) held = ime.beginSpeech() }
 
     init {
         // Everything centres on the line Gboard's toolbar icons sit on, a little above the middle.
         setPadding(0, 0, 0, (stripHeight - 2 * centre).coerceAtLeast(0))
         clipChildren = false
+        if (paints.studioEnabled) setBackgroundColor(paints.strip)
 
         statusText.apply {
-            useInter(500); setTextColor(quiet); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            paints.studio.type(this, 500); setTextColor(quiet); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0)
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
             setOnClickListener { if (choosing) host.backInMenu() }
@@ -148,7 +166,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         noticeText.apply {
             // Two lines when it must, shrinking from 14 dp down to 10 only as far as it must, as a dictation's note beside
             // the ↶ chip does: "Swipe typing isn’t available in Nederlands yet" names its language even at 360 dp.
-            useInter(500); setTextColor(ink); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+            paints.studio.type(this, 500); setTextColor(ink); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
             includeFontPadding = false; setLineSpacing(0f, 0.85f)
             setAutoSizeTextTypeUniformWithConfiguration(10, 14, 1, TypedValue.COMPLEX_UNIT_DIP)
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(10), 0, dp(4), 0); isFocusable = true
@@ -164,16 +182,27 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         noticeRow.visibility = GONE
         idleRow.addView(noticeRow, LinearLayout.LayoutParams(0, -1, 1f))
         for (i in 0..2) {
-            if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(color(R.color.rule)) },
+            if (i > 0) slotRow.addView(dividers[i - 1].apply { setBackgroundColor(paints.stripRule) },
                 LinearLayout.LayoutParams(maxOf(1, dp(1) / 2 + 1), dp(20)).apply { gravity = Gravity.CENTER_VERTICAL })
             words[i].apply {
-                useInter(450); gravity = Gravity.CENTER; setTextColor(ink); setTextSize(TypedValue.COMPLEX_UNIT_DIP, StripText.SIZE)
+                paints.studio.type(this, 450); gravity = Gravity.CENTER; setTextColor(ink); setTextSize(TypedValue.COMPLEX_UNIT_DIP, wordSize)
                 maxLines = 1; ellipsize = TextUtils.TruncateAt.END; includeFontPadding = false
                 setPadding(dp(10), 0, dp(10), 0); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             }
             slotViews[i].apply {
                 isFocusable = true
-                setOnClickListener { host.flushRollover(); offered[i]?.let(ime.engine::pickSuggestion) }
+                setOnClickListener {
+                    host.flushRollover()
+                    offered[i]?.let {
+                        if (i == correctionSlot) tap(context, ime.feedback.haptics, Tap.Press,
+                            ime.feedback.vibrationPercent, StudioCue.Correction, studioOnly = true)
+                        ime.engine.pickSuggestion(it)
+                    }
+                }
+                if (!compact) setOnLongClickListener {
+                    host.flushRollover()
+                    offered[i]?.let { ime.studio.suggestion(it, i == correctionSlot) } == true
+                }
                 addView(words[i], LayoutParams(LayoutParams.WRAP_CONTENT, dp(30), Gravity.CENTER))
             }
             slotRow.addView(slotViews[i], LinearLayout.LayoutParams(0, -1, 1f))
@@ -197,7 +226,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         idleRow.addView(toolsRow, LinearLayout.LayoutParams(0, -1, 1f))
         undoBox.apply {
             undoChip.apply {
-                text = context.getString(R.string.keyboard_undo_dictation); useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+                text = context.getString(R.string.keyboard_undo_dictation); paints.studio.type(this, 500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
                 gravity = Gravity.CENTER; includeFontPadding = false; isFocusable = true
                 background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
                 compoundDrawablePadding = dp(6)
@@ -211,7 +240,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         }
         idleRow.addView(undoBox, LinearLayout.LayoutParams(0, -1, 1f))
         copyChip.apply {
-            useInter(500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            paints.studio.type(this, 500); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             maxLines = 1; ellipsize = TextUtils.TruncateAt.END
             gravity = Gravity.CENTER_VERTICAL; includeFontPadding = false; isFocusable = true
             background = shape(key, dp(15).toFloat()); setPadding(dp(12), 0, dp(14), 0)
@@ -234,7 +263,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         copyRow.visibility = GONE
         idleRow.addView(copyRow, LinearLayout.LayoutParams(0, -1, 1f))
         menuKey.apply {
-            useInter(550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
+            paints.studio.type(this, 550); gravity = Gravity.CENTER; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 14f); setTextColor(ink)
             setOnClickListener { host.flushRollover(); if (choosing) host.closeMenu() else host.openMenu() }
             setPadding(dp(8), 0, dp(8), 0); isFocusable = true; minimumWidth = dp(40)
         }
@@ -242,8 +271,9 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         if (compact) menuKey.visibility = GONE
         addView(idleRow, LayoutParams(-1, -1))
 
-        well.background = shape(color(R.color.sheet), pill / 2f)
+        well.background = shape(if (paints.studioEnabled) key else color(R.color.sheet), pill / 2f)
         well.clipToOutline = true
+        well.addView(fragment, LayoutParams(-1, -1).apply { marginStart = dp(12); marginEnd = dp(12) })
         well.addView(scope, LayoutParams(-1, -1).apply { marginStart = dp(10); marginEnd = dp(10) })
         // TalkBack says "Recording" as the bar appears and "Transcribing" when it changes (a live region:
         // a pane title would stay behind as the keyboard window's name).
@@ -254,7 +284,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         cancelKey.apply {
             contentDescription = context.getString(R.string.keyboard_cancel_dictation); isFocusable = true
             setOnClickListener { ime.cancelSpeech() }
-            addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(color(R.color.modifier)) },
+            addView(View(context).apply { isDuplicateParentStateEnabled = true; background = pressable(if (paints.studioEnabled) key else color(R.color.modifier)) },
                 LayoutParams(pill, pill, Gravity.CENTER))
             addView(icon(R.drawable.ic_cancel), LayoutParams(dp(19), dp(19), Gravity.CENTER))
         }
@@ -271,7 +301,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             spinner.indeterminateTintList = ColorStateList.valueOf(ink)
             spinner.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
             addView(spinner, LayoutParams(dp(18), dp(18), Gravity.CENTER))
-            setOnClickListener { ime.toggleSpeech() }
+            setOnClickListener { if (BuildConfig.VOICE) ime.toggleSpeech() else if (compact) ime.openKeyboardSettings() else host.openMenu() }
             setOnTouchListener { v, e -> hexTouch(v, e) }
         }
         addView(hexKey, LayoutParams(hexWidth, -1))
@@ -362,6 +392,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
             }
             slotViews[i].isEnabled = s.isNotEmpty()
         }
+        correctionSlot = chip
         // A divider only between two filled slots, and never beside the chip.
         val filled = (0..2).map { words[it].text.isNotEmpty() }
         dividers[0].visibility = if (chip == 0 || chip == 1 || !filled[0] || !filled[1]) INVISIBLE else VISIBLE
@@ -385,7 +416,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     /** [word]'s width at the strip's own size, whatever size it shrank to for its last slot. */
     private fun naturalWidth(word: TextView): Float {
         measurePaint.set(word.paint)
-        measurePaint.textSize = dpToPx(StripText.SIZE, resources.displayMetrics)
+        measurePaint.textSize = dpToPx(wordSize, resources.displayMetrics)
         return measurePaint.measureText(word.text, 0, word.text.length)
     }
     /** Undo dictation shows in the slots' place, or goes. */
@@ -520,9 +551,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         val processing = phase == SpeechPhase.Transcribing
         if (!menuVisible) { statusText.isClickable = false; menuKey.text = context.getString(R.string.keyboard_menu_open); statusText.text = hint }
         if (idle != wasIdle) showIdle(idle)
-        spinner.visibility = if (processing) VISIBLE else GONE
+        spinner.visibility = if (processing && !paints.reducedMotion) VISIBLE else GONE
+        mark.visibility = if (idle || (processing && paints.reducedMotion)) VISIBLE else GONE
         check.visibility = if (!idle && !processing) VISIBLE else GONE
         hexKey.contentDescription = context.getString(when {
+            !BuildConfig.VOICE -> R.string.keyboard_menu
             idle -> R.string.keyboard_hex
             processing -> R.string.keyboard_transcribing
             else -> R.string.keyboard_finish_dictation
@@ -530,11 +563,11 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         // Set just after the bar shows, so the live region announces it.
         val state = context.getString(if (processing) R.string.keyboard_transcribing else R.string.keyboard_recording)
         if (idle) scope.contentDescription = null else scope.postDelayed({ if (!this.idle) scope.contentDescription = state }, 200)
-        if (idle || phase == SpeechPhase.Opening) scope.clear()
+        if (idle || phase == SpeechPhase.Opening) { scope.clear(); draft(null) }
     }
     /** Before [status]: this phase's hint and whether it is idle, so the caller can close the menu first. */
     fun prepare(phase: SpeechPhase, hint: String) { this.hint = hint; idle = phase == SpeechPhase.Idle }
-    fun setLevel(value: Float) = scope.push(value)
+    fun setLevel(value: Float) { if (!paints.reducedMotion) scope.push(value) }
 
     /** Idle: suggestions and the Hex mark. Dictating: the mark is ✓ and the well grows out of it, leftwards (or
      * rightwards with the Hex key on the left). */
@@ -546,7 +579,8 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         mark.visibility = if (idle) VISIBLE else GONE
         hexFace.background = if (idle) pressable(android.graphics.Color.TRANSPARENT) else pressable(key)
         well.clipBounds = null
-        if (idle || !ValueAnimator.areAnimatorsEnabled()) return
+        cancelKey.alpha = 1f
+        if (idle || paints.reducedMotion || !ValueAnimator.areAnimatorsEnabled()) return
         cancelKey.alpha = 0f
         reveal = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 240; interpolator = DecelerateInterpolator()
@@ -581,14 +615,14 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
 
     /** A slot's word: [StripText.SIZE] when it fits, smaller (down to [StripText.MIN]) before the
      * strip ellipsizes it. The slot's width arrives as the measure spec, so nothing waits for layout. */
-    private class Word(context: Context) : TextView(context) {
+    private class Word(context: Context, private val nominal: Float) : TextView(context) {
         private val measure = TextPaint()
 
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             if (MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED) {
                 val available = MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight
                 measure.set(paint)
-                val fitted = fitTextSize(available.toFloat(), StripText.SIZE, StripText.MIN) { sp ->
+                val fitted = fitTextSize(available.toFloat(), nominal, StripText.MIN) { sp ->
                     measure.textSize = dpToPx(sp, resources.displayMetrics)
                     ceil(measure.measureText(text, 0, text.length))
                 }
@@ -609,7 +643,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
     private fun icon(res: Int) = ImageView(context).apply { setImageResource(res); imageTintList = ColorStateList.valueOf(ink) }
     private fun shape(fill: Int, radius: Float) = GradientDrawable().apply { setColor(fill); cornerRadius = radius }
     private fun pressable(fill: Int) = android.graphics.drawable.StateListDrawable().apply {
-        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color(R.color.pressed)) })
+        addState(intArrayOf(android.R.attr.state_pressed), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(paints.stripPressed) })
         addState(intArrayOf(), GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(fill) })
     }
 }

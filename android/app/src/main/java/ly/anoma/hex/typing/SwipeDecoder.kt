@@ -99,7 +99,7 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
     }
 
     /** A reading: the word as the model spells it (lowercase, with its accents), or an extra word as given. */
-    data class Candidate(val text: String, val cost: Double)
+    data class Candidate(val text: String, val cost: Double, val privateName: Boolean = false)
     data class Reading(val candidates: List<Candidate>, val scored: Int)
 
     /** Words read beside the model's, each with its own cost (-ln P): English contractions, which Google
@@ -112,6 +112,8 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
         val costs: DoubleArray
         /** The model's index of the same word, for its pairs; -1 when it lacks it. */
         val modelIndex: IntArray
+        /** Read the model's duplicates only as extras. Kept with the same snapshot as [modelIndex]. */
+        val modelIndices: Set<Int>
         /** A contraction's first word in the model ("i" for "I'm"), whose pairs weigh it after the word before; -1 otherwise. */
         val heads: IntArray
         init {
@@ -127,6 +129,7 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
                 h.add(if (contraction) head(lower)?.let(model::index) ?: -1 else -1)
             }
             codes = c; texts = t; costs = k.toDoubleArray(); modelIndex = m.toIntArray(); heads = h.toIntArray()
+            modelIndices = m.filter { it >= 0 }.toHashSet()
         }
         val size get() = texts.size
         companion object {
@@ -148,17 +151,12 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
     /** Swear words may be read (Keyboard › Suggest swear words); slurs never are. */
     @Volatile var swears = false
     @Volatile var extra: ExtraWords? = null
-        set(value) {
-            field = value
-            extraIndices = value?.modelIndex?.filter { it >= 0 }?.toHashSet() ?: emptySet()
-        }
-    /** The model's words that [extra] also has, read only as extra words. */
-    @Volatile private var extraIndices: Set<Int> = emptySet()
 
     /** The likeliest words for a swipe along the points ([xs], [ys], the first [count], in [grid]'s
      * coordinates), best first; empty when it can't be read as one. [times] (seconds, each point's) show
      * where the finger paused; without them only its turns count. [previous] is the word before, lowercase. */
-    fun read(xs: DoubleArray, ys: DoubleArray, times: DoubleArray?, count: Int, grid: KeyGrid, previous: String?, limit: Int = 4): Reading {
+    fun read(xs: DoubleArray, ys: DoubleArray, times: DoubleArray?, count: Int, grid: KeyGrid, previous: String?,
+             limit: Int = 4, privateWords: PrivateSwipeIndex = PrivateSwipeIndex.Empty): Reading {
         val p = parameters
         val none = Reading(emptyList(), 0)
         if (grid.pitchX <= 0 || grid.pitchY <= 0 || count < 2 || limit <= 0 || p.samples < 4) return none
@@ -220,7 +218,7 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
         }
         val swears = swears
         val extras = extra
-        val skipped = extraIndices
+        val skipped = extras?.modelIndices.orEmpty()
         for ((s, _) in starts) for (code in keys.codesOfKey[s]) {
             val lo = model.bound(0, model.words, 0, code)
             val hi = model.bound(lo, model.words, 0, code + 1)
@@ -230,6 +228,15 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
             }
         }
         if (extras != null) for (n in 0 until extras.size) { val c = extras.codes[n]; if (c.size <= 64) consider(c, c.size, -1 - n) }
+        val privateOffset = extras?.size ?: 0
+        val privateContext = if (privateWords.names.isEmpty()) -1 else previous?.let { model.context(it.lowercase()) } ?: -1
+        for ((n, name) in privateWords.names.withIndex()) {
+            if (model.neverSuggest.blocks(name.spelling, swears, privateContext)) continue
+            val size = name.path.length
+            if (size > codes.size) continue
+            for (i in 0 until size) codes[i] = model.code(name.path[i])
+            if ((0 until size).none { codes[it] == 0 }) consider(codes, size, -1 - privateOffset - n)
+        }
         if (words.size == 0) return none
 
         // 3. A quick point-by-point pass over them all, then the aligned pass for the best.
@@ -269,7 +276,19 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
             scored.add(word to spatial(c, aligned = true) + p.lmWeight * lmCost(word, previousWord, extras))
         }
         scored.sortBy { it.second }
-        val candidates = scored.take(limit).map { (word, cost) -> Candidate(if (word >= 0) model.text(word) else extras!!.texts[-1 - word], cost) }
+        val candidates = ArrayList<Candidate>(min(limit, scored.size))
+        val seen = if (privateWords.names.isEmpty()) null else HashSet<String>()
+        for ((word, cost) in scored) {
+            val privateName = word < -privateOffset
+            val spelling = when {
+                word >= 0 -> model.text(word)
+                privateName -> privateWords.names[-1 - word - privateOffset].text
+                else -> extras!!.texts[-1 - word]
+            }
+            if (privateWords.blocks(spelling) || seen?.add(spelling.lowercase()) == false) continue
+            candidates.add(Candidate(spelling, cost, privateName))
+            if (candidates.size == limit) break
+        }
         return Reading(candidates, words.size)
     }
 
@@ -277,6 +296,7 @@ internal class SwipeDecoder(val model: TypingModel, val parameters: Parameters =
     private fun lmCost(id: Int, previous: Int, extras: ExtraWords?): Double {
         if (id >= 0) return model.languageCost(previous, id)
         val n = -1 - id
+        if (n >= (extras?.size ?: 0)) return 0.92 + OWN_WORD_COST
         var own = 0.92 + extras!!.costs[n]
         // A contraction is as much likelier after the word before as its first word is.
         val head = extras.heads[n]
@@ -634,7 +654,7 @@ internal class SwipeReader(private val spatial: SpatialDecoder) {
     }
 
     fun decode(xs: DoubleArray, ys: DoubleArray, times: DoubleArray?, count: Int, grid: KeyGrid, previous: String?, limit: Int) =
-        decoder.read(xs, ys, times, count, grid, previous, limit)
+        decoder.read(xs, ys, times, count, grid, previous, limit, ExtraWords.swipe)
 
     /** The readings best first once a rare name or abbreviation costs [NAME_COST] more (iPhone's `SwipeTyping.ranked`):
      * the model's lowercase list holds names ("kent", "ut") a loose swipe of a common word could read as, and they
@@ -649,7 +669,11 @@ internal class SwipeReader(private val spatial: SpatialDecoder) {
             val i = model.index(text)
             return i < 0 || model.unigramCost(i) > COMMON_NAME_COST
         }
-        return candidates.withIndex().sortedWith(compareBy<IndexedValue<SwipeDecoder.Candidate>> {
+        val privateWords = ExtraWords.swipe
+        return candidates.withIndex().filter {
+            val candidate = it.value
+            !privateWords.blocks(candidate.text) && (!candidate.privateName || privateWords.contains(candidate.text))
+        }.sortedWith(compareBy<IndexedValue<SwipeDecoder.Candidate>> {
             it.value.cost + if (rareName(it.value.text)) NAME_COST else 0.0
         }.thenBy { it.index }).map { it.value.text }
     }

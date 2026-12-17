@@ -1,7 +1,6 @@
 package ly.anoma.hex.typing
 
-import android.content.ContentResolver
-import android.provider.UserDictionary
+import android.content.Context
 
 /** A word list sorted by letter codes, searched letter by letter: the model's, or your own. */
 internal interface Lexicon {
@@ -12,7 +11,7 @@ internal interface Lexicon {
     fun child(lo: Int, hi: Int, depth: Int, code: Int): Long
 }
 
-/** Your own words and text shortcuts from Android's personal dictionary (`UserDictionary.Words`),
+/** Your own words and text shortcuts from the selected Hex profile,
  * as iOS reads `UILexicon`: the decoder reads taps as them (a word you added is a word, scored as a
  * moderately common one), the strip completes them, a word typed in lowercase takes the capitals you
  * gave it ("github" -> "GitHub") unless it is also an ordinary word ("will"), and a shortcut is
@@ -136,39 +135,27 @@ internal class PersonalWords(private val model: TypingModel, words: Collection<S
             }
             return a.size - b.size
         }
-        private const val LIMIT = 5_000
-
         /** Whether a personal dictionary entry's locale ("en_US", "nb_NO", none for every language)
          * applies to the model's language; Bokmål also takes "no". */
         fun applies(locale: String?, language: String) = locale.isNullOrEmpty() ||
             locale.substringBefore('_').substringBefore('-').lowercase(java.util.Locale.ROOT)
                 .let { it == language || (language == "nb" && it == "no") }
 
-        /** The personal dictionary's words and shortcuts for the model's language (or every language).
-         * Android lets only an enabled input method or spell checker read it, with no permission, and
-         * answers anyone else with nothing; any failure reads as nothing. Read it off the main thread.
-         * [imported] (Labs › Keyboard › SwiftKey words) joins after it, less the words the model already
-         * has, which need no help and would only crowd its own completions out. */
-        fun read(resolver: ContentResolver, model: TypingModel, imported: List<String> = emptyList()): PersonalWords {
-            val words = ArrayList<String>()
+        /** Read only Hex's private dictionary. The IME loads this off the main thread. */
+        fun read(context: Context, model: TypingModel, profile: String): PersonalWords {
+            val words = LinkedHashMap<String, String>()
             val shortcuts = HashMap<String, String>()
-            try {
-                resolver.query(UserDictionary.Words.CONTENT_URI,
-                    arrayOf(UserDictionary.Words.WORD, UserDictionary.Words.SHORTCUT, UserDictionary.Words.LOCALE),
-                    null, null, null)?.use { cursor ->
-                    while (cursor.moveToNext() && words.size + shortcuts.size < LIMIT) {
-                        if (!applies(cursor.getString(2), model.language)) continue
-                        val word = cursor.getString(0)?.trim().orEmpty()
-                        if (word.isEmpty()) continue
-                        val shortcut = cursor.getString(1)?.trim().orEmpty()
-                        if (shortcut.isNotEmpty() && !shortcut.equals(word, ignoreCase = true)) shortcuts[shortcut] = word
-                        else words.add(word)
-                    }
-                }
-            } catch (_: RuntimeException) {
-                words.clear(); shortcuts.clear()
+            // A language-specific shortcut takes precedence over an all-languages shortcut.
+            for (entry in PersonalDictionary.entries(context, profile)) {
+                if (!applies(entry.language, model.language)) continue
+                val shortcut = entry.shortcut
+                if (shortcut == null) {
+                    val key = entry.word.lowercase()
+                    if (entry.learned) words.putIfAbsent(key, entry.word) else words[key] = entry.word
+                } else if (entry.language == null) shortcuts.putIfAbsent(shortcut, entry.word)
+                else shortcuts[shortcut] = entry.word
             }
-            return PersonalWords(model, words + newTo(model, imported), shortcuts)
+            return PersonalWords(model, words.values, shortcuts)
         }
 
         /** The [imported] words the model doesn't already have. */

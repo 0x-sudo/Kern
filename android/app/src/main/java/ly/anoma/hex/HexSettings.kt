@@ -40,8 +40,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ly.anoma.hex.diagnostics.DiagnosticsPage
-import ly.anoma.hex.feedback.Feedback
-import ly.anoma.hex.feedback.FeedbackForm
 import ly.anoma.hex.keyboard.KeyColor
 import ly.anoma.hex.keyboard.ClipboardHistory
 import ly.anoma.hex.keyboard.hexClip
@@ -53,7 +51,6 @@ import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.AdaptiveTouchModel
 import ly.anoma.hex.typing.AdaptiveTouchStore
 import ly.anoma.hex.typing.TypingPreferences
-import ly.anoma.hex.updates.Updates
 import ly.anoma.hex.words.ImportedWordsRows
 import ly.anoma.hex.words.WordReplacementsPage
 import ly.anoma.hex.words.WordsFilePage
@@ -62,11 +59,11 @@ import ly.anoma.hex.words.WordsStore
 
 private enum class Page(val title: Int) {
     Home(R.string.app_name), Dictation(R.string.settings_dictation), Keyboard(R.string.settings_keyboard), Privacy(R.string.settings_privacy),
-    Labs(R.string.settings_labs),
+    Labs(R.string.settings_labs), Studio(R.string.studio),
     Language(R.string.settings_dictation_language), Layout(R.string.settings_keyboard_layout), Height(R.string.settings_keyboard_height),
     Styles(R.string.settings_style),
     Policy(R.string.settings_privacy_policy), Licences(R.string.settings_licences), Licence(R.string.settings_licences),
-    Feedback(R.string.feedback_send_feedback), Diagnostics(R.string.diagnostics),
+    Diagnostics(R.string.diagnostics),
     Replacements(R.string.words_replacements), WordsFile(R.string.words_file), KeyColors(R.string.key_color),
     HoldDelays(R.string.hold_delay), Holds(R.string.hold_space), Sounds(R.string.dictation_sound);
     val parent get() = when (this) {
@@ -121,25 +118,19 @@ private val HoldSpace.detail get() = when (this) {
     HoldSpace.Dictation -> R.string.hold_space_dictation_detail
 }
 
-/** Faster English dictation's download problem, on its Labs row and the Dictation page's line. */
-private fun fastEnglishProblem(problem: ModelStore.Problem) = when (problem) {
-    ModelStore.Problem.Connection -> R.string.fast_english_no_connection
-    ModelStore.Problem.Space -> R.string.fast_english_no_space
-    ModelStore.Problem.Server -> R.string.fast_english_stopped
-}
-
 /** Licence files the credits name, in the order they appear in assets/licenses. */
 private fun licenceFiles(context: Context) =
     context.assets.list("licenses").orEmpty().filter { it != "credits.txt" }.sorted()
 
 @Composable
 internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: TypingPreferences,
-                         model: ModelStore.State, download: () -> Unit, phase: SpeechPhase, transcript: String,
+                         phase: SpeechPhase, transcript: String,
                          notice: String?, dictate: () -> Unit, cancel: () -> Unit, clear: () -> Unit, setupPage: (Int) -> Unit,
                          systemSettings: () -> Unit, startPage: String? = null) {
     var page by rememberSaveable {
         mutableStateOf(when (startPage) {
             MainActivity.PAGE_KEYBOARD -> Page.Keyboard
+            "studio" -> Page.Studio
             MainActivity.PAGE_DIAGNOSTICS -> if (BuildConfig.DIAGNOSTICS) Page.Diagnostics else Page.Home
             else -> Page.Home
         })
@@ -187,10 +178,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     var vocabularyDraft by remember(imports) { mutableStateOf(speech.vocabularyTerms.joinToString("\n")) }
     val signature = remember(revision) { speech.signature }
     val signatureSameLine = remember(revision) { speech.signatureSameLine }
-    val fastEnglish = remember(revision) { speech.fastEnglish }
-    val pickModel = remember(revision) { speech.pickModel }
-    // Labs › Pick the English model for this phone chose faster English dictation, and nobody turned it off since.
-    val chosenForPhone = remember(revision) { pickModel && !speech.fastEnglishOffByHand && ModelChoiceStore(context).state.decided }
     val learnFixes = remember(revision) { speech.learnFixes }
     val fixStore = remember(context) { DictationFixStore(context) }
     val learnedFixes = remember(revision, learnFixes) { if (learnFixes) fixStore.learned() else emptyList() }
@@ -198,7 +185,6 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     // The lab off stops learning and applying, not the records already on the phone: Delete stays reachable.
     val storedFixes = remember(revision) { fixStore.hasRecords() }
     var forgetting by remember { mutableStateOf(false) }
-    val english = ModelStore.english.state.collectAsState().value
     var signatureDraft by remember { mutableStateOf(speech.signatureText) }
     val emojiSuggestions = remember(revision) { typing.emojiSuggestions }
     val emojiSearch = remember(revision) { typing.emojiSearch }
@@ -239,11 +225,11 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val volumeInMenu = remember(revision) { typing.volumeInMenu }
     val recentLanguagesFirst = remember(revision) { typing.recentLanguagesFirst }
     // Labs › Dictate from Quick Settings is the tile service's enabled state, not a preference.
-    var quickDictation by remember { mutableStateOf(QuickDictation.enabled(context)) }
+    var quickDictation by remember { mutableStateOf(BuildConfig.VOICE && QuickDictation.enabled(context)) }
     // Labs › Keyboard › Answer apps' speech requests is the speech activity's enabled state, not a preference.
-    var speechRequests by remember { mutableStateOf(SpeechRequests.enabled(context)) }
+    var speechRequests by remember { mutableStateOf(BuildConfig.VOICE && SpeechRequests.enabled(context)) }
     // Labs › Dictation › Speech recognizer for apps is the recognition service's enabled state, not a preference.
-    var speechRecognizer by remember { mutableStateOf(SpeechRecognizerLab.enabled(context)) }
+    var speechRecognizer by remember { mutableStateOf(BuildConfig.VOICE && SpeechRecognizerLab.enabled(context)) }
     val dictationSounds = remember(revision) { speech.dictationSounds }
     val soundSet = remember(revision) { speech.soundSet }
     val keyColors = remember(revision) { typing.keyColors }
@@ -267,38 +253,17 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val localCurrency = remember(revision) { typing.localCurrency }
     var copied by remember(transcript) { mutableStateOf(false) }
     fun open(next: Page) {
-        // A send in progress keeps the form; leaving it otherwise drops what was written.
-        if (page == Page.Feedback && next != Page.Feedback) { if (Feedback.sending) return; Feedback.close() }
         if (phase != SpeechPhase.Idle) cancel(); page = next
     }
-    BackHandler(page != Page.Home) { open(page.parent) }
-    // Home's dictation result, painted over in the form's picture of Hex: a transcript never leaves the phone.
-    var transcriptCard by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var transcriptCut by remember { mutableStateOf(false) }
-    // With Labs › Keyboard › Test keyboard on Home, what was typed there is painted over too.
-    var practiceCard by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-    var practiceCut by remember { mutableStateOf(false) }
-    var capturing by remember { mutableStateOf(false) }
-    val cardRadius = with(LocalDensity.current) { 14.dp.toPx() }
-    fun sendFeedback() {
-        val activity = context as? Activity ?: return
-        if (capturing) return
-        capturing = true
-        // Square when scrolled part out of view, so the cut edge's corners are covered too.
-        val hide = listOfNotNull(
-            transcriptCard?.takeIf { transcript.isNotEmpty() }?.let { it to transcriptCut },
-            practiceCard?.takeIf { testOnHome && practice.isNotEmpty() }?.let { it to practiceCut },
-        ).map { (r, cut) -> android.graphics.RectF(r.left, r.top, r.right, r.bottom) to if (cut) 0f else cardRadius }
-        Feedback.captureWindow(activity, hide) { picture ->
-            capturing = false
-            Feedback.start("Home", picture)
-            open(Page.Feedback)
-        }
+    var tool by rememberSaveable { mutableStateOf<String?>(null) }
+    fun studio(name: String? = null) { tool = name; open(Page.Studio) }
+    fun back() {
+        if (page == Page.Studio && tool != null) tool = null else open(page.parent)
     }
-
+    BackHandler(page != Page.Home) { back() }
     Box(Modifier.fillMaxSize().background(colorResource(R.color.page)).safeDrawingPadding(),
         contentAlignment = Alignment.TopCenter) {
-        key(page) {
+        key(page, tool) {
             Column(Modifier.widthIn(max = 520.dp).fillMaxWidth().verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -306,7 +271,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (page == Page.Home) Image(painterResource(R.drawable.hex_mark), null, Modifier.size(27.dp),
                             colorFilter = ColorFilter.tint(colorResource(R.color.ink)))
-                        else Box(Modifier.size(44.dp).clickable(role = Role.Button) { open(page.parent) },
+                        else Box(Modifier.size(48.dp).clickable(role = Role.Button) { back() },
                             contentAlignment = Alignment.CenterStart) {
                             Image(painterResource(R.drawable.ic_back), stringResource(R.string.back), Modifier.size(24.dp),
                                 colorFilter = ColorFilter.tint(colorResource(R.color.ink)))
@@ -314,18 +279,16 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         if (page == Page.Home) Spacer(Modifier.width(10.dp))
                         Label(when {
                             page == Page.Licence -> licence
-                            page == Page.Feedback && Feedback.phase is Feedback.Phase.Sent -> stringResource(R.string.feedback_thanks_title)
+                            page == Page.Studio && tool != null -> tool.orEmpty()
                             else -> stringResource(page.title)
                         }, size = 26, weight = FontWeight.SemiBold,
                             lines = 2, mod = Modifier.semantics { heading() })
                     }
                     if (page == Page.Home) {
-                        val steps = listOf(setup.mic, setup.chosen).count { !it }
+                        val steps = if (setup.chosen) 0 else 1
                         val status = when {
                             steps > 0 -> pluralStringResource(R.plurals.home_finish_setup, steps, steps)
-                            // Setup's download still running after it: the first dictations use the smaller built-in model.
-                            model is ModelStore.State.Loading -> stringResource(R.string.home_ready_downloading, model.percent)
-                            else -> stringResource(R.string.home_ready)
+                            else -> "On device  ·  No internet permission"
                         }
                         Row((if (steps > 0) Modifier.clickable(role = Role.Button) { setupPage(1) } else Modifier)
                             .heightIn(min = if (steps > 0) 44.dp else 26.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -337,8 +300,10 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                 }
                 when (page) {
+                    Page.Studio -> StudioPage(tool, { studio(it) }, { open(Page.valueOf(it)) })
                     Page.Home -> {
-                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.ink))
+                        StudioBanner { studio() }
+                        if (BuildConfig.VOICE) Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(colorResource(R.color.ink))
                             .height(52.dp), verticalAlignment = Alignment.CenterVertically) {
                             Box(Modifier.weight(1f).fillMaxHeight().clickable(phase != SpeechPhase.Transcribing, role = Role.Button) { dictate() },
                                 contentAlignment = Alignment.Center) {
@@ -351,10 +316,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (phase != SpeechPhase.Idle) Box(Modifier.fillMaxHeight().width(68.dp).clickable(role = Role.Button) { cancel() },
                                 contentAlignment = Alignment.Center) { Label(stringResource(R.string.home_cancel), inverted = true, size = 14) }
                         }
-                        if (transcript.isNotEmpty()) Card(Modifier.onGloballyPositioned {
-                            transcriptCard = it.boundsInWindow()
-                            transcriptCut = transcriptCard!!.height < it.size.height - 1 || transcriptCard!!.width < it.size.width - 1
-                        }) {
+                        if (transcript.isNotEmpty()) Card {
                             SelectionContainer { Label(transcript, mod = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp), lines = Int.MAX_VALUE) }
                             // iPhone Hex's Copy and Clear. Android 13 and later show their own copied preview.
                             Row(Modifier.padding(horizontal = 4.dp)) {
@@ -367,13 +329,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             }
                         }
                         if (notice != null) Label(notice, muted = true, size = 14, lines = 3)
-                        if (testOnHome) PracticeCard(practice, Modifier.onGloballyPositioned {
-                            practiceCard = it.boundsInWindow()
-                            practiceCut = practiceCard!!.height < it.size.height - 1 || practiceCard!!.width < it.size.width - 1
-                        }) { practice = it }
-                        Updates.HomeCard()
+                        if (testOnHome || !BuildConfig.VOICE) PracticeCard(practice) { practice = it }
                         Card {
-                            listOf(Page.Dictation, Page.Keyboard, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
+                            listOfNotNull(Page.Keyboard, Page.Dictation.takeIf { BuildConfig.VOICE }, Page.Privacy, Page.Labs).forEachIndexed { i, dest ->
                                 if (i != 0) Rule()
                                 Entry(stringResource(dest.title), action = { open(dest) })
                             }
@@ -381,9 +339,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         Card {
                             Entry(stringResource(R.string.home_keyboard_settings), value = "↗", action = systemSettings)
                             Rule(); Entry(stringResource(R.string.home_run_setup), action = { setupPage(1) })
-                            if (Feedback.available) { Rule(); Entry(stringResource(R.string.feedback_send_feedback), action = ::sendFeedback) }
                         }
-                        Updates.SettingsCard()
                     }
                     Page.Dictation -> {
                         Card {
@@ -426,21 +382,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             WordsRows(speech, words, revision, customVocabulary, { open(Page.Replacements) }, { open(Page.WordsFile) })
                         }
                         Card {
-                            val action = modelAction(model)
-                            Entry(stringResource(R.string.model_title), modelStatus(model), action?.let { stringResource(it) } ?: "",
-                                if (action != null) download else null)
-                            // Not while Automatic chooses among several languages: those dictations all use today's model.
-                            // Chosen for this phone (Labs › Pick the English model for this phone), the line says what is
-                            // true now: waiting for Wi-Fi, downloading, stopped, or in use.
-                            val size = ModelStore.english.megabytes
-                            val line = if (!fastEnglish || listening) null else if (chosenForPhone) when (english) {
-                                ModelStore.State.Ready -> stringResource(R.string.fast_english_chosen)
-                                ModelStore.State.WaitingForWifi -> stringResource(R.string.fast_english_chosen_waiting, size)
-                                is ModelStore.State.Loading -> stringResource(R.string.fast_english_chosen_loading, size, english.percent)
-                                is ModelStore.State.Retry -> stringResource(R.string.fast_english_chosen_problem, stringResource(fastEnglishProblem(english.problem)))
-                                ModelStore.State.Available -> null
-                            } else if (english == ModelStore.State.Ready) stringResource(R.string.fast_english_in_use) else null
-                            if (line != null) { Rule(); Entry(line, action = { open(Page.Labs) }, titleLines = 3) }
+                            Entry("Offline speech models", "Import and manage verified packs", action = { studio("Speech models") })
                         }
                     }
                     Page.Keyboard -> {
@@ -458,9 +400,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                             if (autocorrect) { Rule(); Toggle(stringResource(R.string.settings_spatial), stringResource(R.string.settings_spatial_detail), spatial) { typing.spatial = it } }
                             Rule(); Toggle(stringResource(R.string.settings_swipe), stringResource(R.string.settings_swipe_detail), swipe) { typing.swipe = it }
                             Rule(); Toggle(stringResource(R.string.settings_swear_words), stringResource(R.string.settings_swear_words_detail), swearWords) { typing.suggestSwearWords = it }
-                            // The words the keyboard keeps and suggests are Android's own personal dictionary.
-                            Rule(); Entry(stringResource(R.string.settings_personal_dictionary), stringResource(R.string.settings_personal_dictionary_detail), "↗",
-                                { try { context.startActivity(Intent(Settings.ACTION_USER_DICTIONARY_SETTINGS)) } catch (_: android.content.ActivityNotFoundException) {} })
+                            Rule(); Entry("Private dictionary", "Manage words and shortcuts", action = { studio("Private data") })
                             Rule(); Toggle(stringResource(R.string.settings_popups), stringResource(R.string.settings_popups_detail), popups) { typing.popups = it }
                             Rule(); Toggle(stringResource(R.string.settings_haptics), stringResource(R.string.settings_haptics_detail), haptics) { typing.haptics = it }
                         }
@@ -472,89 +412,25 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                         // The promise is never cut short: it wraps, with the lock beside its first line.
                         Row(verticalAlignment = Alignment.Top) {
                             Image(painterResource(R.drawable.ic_lock), null, Modifier.padding(top = 3.dp).size(15.dp), colorFilter = ColorFilter.tint(colorResource(R.color.ink)))
-                            Spacer(Modifier.width(8.dp)); Label(stringResource(R.string.settings_privacy_line), weight = FontWeight.Medium, lines = Int.MAX_VALUE)
+                            Spacer(Modifier.width(8.dp)); Label("This keyboard has no internet permission.", weight = FontWeight.Medium, lines = Int.MAX_VALUE)
                         }
-                        Label(stringResource(R.string.settings_privacy_detail), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        // What each lab keeps, one row per lab under its own name: rows with no arrow, so they read as a
-                        // list, not as links. The policy, one tap below, keeps the long form.
-                        Label(stringResource(R.string.settings_privacy_labs), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        Card {
-                            listOf(R.string.learn_fixes to R.string.settings_privacy_lab_fixes,
-                                R.string.adaptive_touch to R.string.settings_privacy_lab_touch,
-                                R.string.fast_taps to R.string.settings_privacy_lab_fast_taps,
-                                R.string.pick_model to R.string.settings_privacy_lab_model,
-                                R.string.clipboard_history to R.string.settings_privacy_lab_clipboard,
-                                R.string.imported_words to R.string.settings_privacy_lab_words,
-                                R.string.learn_words to R.string.settings_privacy_lab_learned).forEachIndexed { i, (name, keeps) ->
-                                if (i != 0) Rule()
-                                Entry(stringResource(name), stringResource(keeps), titleLines = Int.MAX_VALUE, noteLines = Int.MAX_VALUE)
-                            }
-                        }
-                        Label(stringResource(R.string.settings_privacy_speech_requests), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        Label(stringResource(R.string.settings_privacy_speech_recognizer), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        Label(stringResource(R.string.settings_privacy_feedback), muted = true, size = 14, lines = Int.MAX_VALUE)
-                        // Hex Preview's update check; Play builds have none.
-                        stringResource(R.string.settings_privacy_updates).takeIf { it.isNotEmpty() }?.let {
-                            Label(it, muted = true, size = 14, lines = Int.MAX_VALUE)
-                        }
+                        Label("The app you type in receives your text. Clipboard history, learned words and voice corrections are optional. Avoid them in sensitive apps.", muted = true, lines = Int.MAX_VALUE)
+                        Card { Entry("Manage stored data", action = { studio("Private data") }) }
                         Card {
                             Entry(stringResource(R.string.settings_privacy_policy), action = { open(Page.Policy) })
                             Rule(); Entry(stringResource(R.string.settings_licences), action = { open(Page.Licences) })
                         }
                     }
-                    Page.Feedback -> FeedbackForm(done = { open(Page.Home) })
                     Page.Diagnostics -> if (BuildConfig.DIAGNOSTICS) DiagnosticsPage()
                     Page.Replacements -> WordReplacementsPage(speech, words, revision)
                     Page.WordsFile -> WordsFilePage(speech, words, revision)
                     Page.Labs -> {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (BuildConfig.VOICE) {
                             Label(stringResource(R.string.labs_dictation), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
                             Card {
-                                val size = ModelStore.english.megabytes
-                                                // Its line says what the download is and what stays as it was, and is never cut off, however
-                                // large the font.
-                                Toggle(stringResource(R.string.fast_english), stringResource(R.string.fast_english_detail, size),
-                                    fastEnglish, noteLines = Int.MAX_VALUE) {
-                                    speech.fastEnglish = it
-                                    // Off is the person's choice: Labs › Pick the English model for this phone never turns it
-                                    // on again.
-                                    speech.fastEnglishOffByHand = ModelChoice.offByHandWhenFasterEnglishTurned(it, speech.fastEnglishOffByHand)
-                                    // Off stops a download under way and drops its partial file; a finished one stays
-                                    // until Delete download.
-                                    if (!it && english != ModelStore.State.Ready) ModelStore.english.delete(context)
-                                }
-                                if (fastEnglish) {
-                                    Rule()
-                                    // The download starts on this tap, with its size on the row, or by itself when Labs › Pick the
-                                    // English model for this phone chose it. Like the first model's, it waits for Wi-Fi on a
-                                    // network that charges for data, unless the person taps Use mobile data.
-                                    when (english) {
-                                        ModelStore.State.Available -> Entry(stringResource(R.string.fast_english_download, size), value = "",
-                                            action = { ModelStore.english.download(context) })
-                                        ModelStore.State.WaitingForWifi -> Entry(stringResource(R.string.fast_english_waiting_wifi, size),
-                                            value = stringResource(R.string.model_use_mobile_data), action = { ModelStore.english.useMobileData(context) }, titleLines = 2)
-                                        is ModelStore.State.Loading -> Entry(stringResource(R.string.fast_english_loading, size, english.percent))
-                                        is ModelStore.State.Retry -> Entry(stringResource(fastEnglishProblem(english.problem)),
-                                            value = stringResource(R.string.model_try_again), action = { ModelStore.english.download(context) })
-                                        ModelStore.State.Ready -> Entry(stringResource(R.string.fast_english_ready, size),
-                                            value = stringResource(R.string.fast_english_delete),
-                                            action = {
-                                                ModelStore.english.delete(context); speech.fastEnglish = false
-                                                speech.fastEnglishOffByHand = ModelChoice.offByHandWhenFasterEnglishTurned(false, speech.fastEnglishOffByHand)
-                                            })
-                                    }
-                                }
-                                Rule()
-                                // Labs › Pick the English model for this phone: off, nothing is measured or kept, and turning it
-                                // off deletes its numbers. A setting or download it already made stays, as an ordinary one.
-                                // On is a new request: an earlier by-hand off of faster English dictation no longer holds it.
-                                Toggle(stringResource(R.string.pick_model), stringResource(R.string.pick_model_detail, size),
-                                    pickModel, noteLines = Int.MAX_VALUE) {
-                                    speech.fastEnglishOffByHand = ModelChoice.offByHandWhenLabTurned(it, speech.fastEnglishOffByHand)
-                                    speech.pickModel = it
-                                    if (!it) ModelChoiceStore(context).clear()
-                                }
+                                Entry("Offline speech models", "Import models and choose faster English", action = { studio("Speech models") })
                                 Rule()
                                 // Labs › Automatic listens for the language: off, Automatic dictates in one language, as before.
                                 Toggle(stringResource(R.string.listen_for_language), stringResource(R.string.listen_for_language_detail),
@@ -642,6 +518,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                     Toggle(stringResource(R.string.signature_same_line), null,
                                         signatureSameLine) { speech.signatureSameLine = it }
                                 }
+                            }
                             }
                             Label(stringResource(R.string.labs_keyboard), muted = true, size = 14,
                                 mod = Modifier.padding(start = 16.dp))
@@ -779,6 +656,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Toggle(stringResource(R.string.password_manager_suggestions),
                                     stringResource(R.string.password_manager_suggestions_detail),
                                     passwordManager) { typing.passwordManagerSuggestions = it }
+                                if (BuildConfig.VOICE) {
                                 Rule()
                                 Toggle(stringResource(R.string.voice_only_mode), stringResource(R.string.voice_only_detail),
                                     voiceOnly, noteLines = Int.MAX_VALUE) {
@@ -801,6 +679,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 // Labs › Keyboard › Hex key on the left: off, the Hex key stays at the strip's right end.
                                 Toggle(stringResource(R.string.hex_key_left), stringResource(R.string.hex_key_left_detail),
                                     hexKeyLeft) { typing.hexKeyLeft = it }
+                                }
                                 Rule()
                                 // Labs › Keyboard › Volume in the Hex menu: off, the Hex menu has no Volume row.
                                 Toggle(stringResource(R.string.volume_in_menu), stringResource(R.string.volume_in_menu_detail),
@@ -864,7 +743,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                     }
                     Page.HoldDelays -> HoldDelayPage(typing, revision, holdDelay) { open(Page.Labs) }
                     Page.Holds -> Card {
-                        HoldSpace.entries.forEachIndexed { i, it ->
+                        HoldSpace.entries.filter { BuildConfig.VOICE || it != HoldSpace.Dictation }.forEachIndexed { i, it ->
                             if (i != 0) Rule()
                             Entry(stringResource(it.label), stringResource(it.detail),
                                 value = if (it == holdSpace) "✓" else "", action = { typing.holdSpace = it; open(Page.Labs) })

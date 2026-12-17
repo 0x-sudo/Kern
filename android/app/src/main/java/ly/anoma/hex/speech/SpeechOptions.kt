@@ -4,6 +4,9 @@ import android.app.LocaleManager
 import android.content.Context
 import android.content.res.Resources
 import android.os.Build
+import ly.anoma.hex.Profiles
+import ly.anoma.hex.VoiceStudioStore
+import ly.anoma.hex.voiceStudioCanTranslate
 import java.util.Locale
 
 internal enum class Style { Polished, Casual, Notes, Verbatim }
@@ -137,12 +140,16 @@ internal data class SpeechOptions(val style: Style, val spoken: DictationLanguag
                                    val replacements: List<WordReplacement> = emptyList(),
                                    /** Labs › Automatic listens for the language's candidates, [spoken] first: empty unless
                                     * Automatic is chosen with the lab on. One candidate decodes as the lab off does. */
-                                   val candidates: List<DictationLanguage> = emptyList()) {
+                                   val candidates: List<DictationLanguage> = emptyList(),
+                                   /** Single-source Voice Studio translation, which the editor must show for review. */
+                                   val studioTranslation: Boolean = false,
+                                   val studioProfile: String? = null,
+                                   val studioReview: Boolean = false) {
     /** The languages the standard model may write in, [spoken] first. */
     val languages get() = candidates.ifEmpty { listOf(spoken) }
-    /** These options once the decode chose [heard] among [candidates]: the text is formatted and inserted in it, and it
-     * was translated only when it was Spanish (whisper-language-choice.patch transcribes any other). */
-    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard, translate = translate && heard == DictationLanguage.Spanish)
+    /** With multiple candidates the native decoder translates only Spanish. Voice Studio translates its one source. */
+    fun writtenIn(heard: DictationLanguage) = copy(spoken = heard,
+        translate = translate && (heard == DictationLanguage.Spanish || studioTranslation && heard == spoken))
     /** Whisper's prompt and Parakeet's vocabulary. A translated dictation gets only the custom terms, and off
      * the lab's hints are the terms exactly as they always were. */
     val recognitionHints get() = if (!learnFixes || translate) vocabulary else hints
@@ -275,16 +282,29 @@ internal class SpeechPreferences(private val context: Context) {
     var soundSet: SoundSet
         get() = SoundSet.matching(prefs.getString("soundSet", null))
         set(value) { prefs.edit().putString("soundSet", value.name).apply() }
-    fun options(nextEnglish: Boolean?): SpeechOptions {
-        val translated = translation && translatable && (nextEnglish ?: true)
+    fun options(nextEnglish: Boolean?, studio: Boolean = false): SpeechOptions {
+        val studioProfile = if (studio && !Profiles.shielded) Profiles.active else null
+        val studioSettings = studioProfile?.let { VoiceStudioStore(context, it) }
+        val spoken = spoken
+        val candidates = candidates
+        val studioTranslation = studioSettings?.translate == true && nextEnglish != false &&
+            voiceStudioCanTranslate(spoken, candidates)
+        val translated = studioTranslation ||
+            (translation && DictationLanguage.Spanish in candidates.ifEmpty { listOf(spoken) } && nextEnglish != false)
         // A translated dictation is English the model wrote: nothing learned applies to it, and it hints nothing.
         val learned = if (learnFixes && !translated) fixes.active() else emptyList()
-        val terms = if (customVocabulary) vocabularyTerms else emptyList()
+        val terms = if (customVocabulary && !studioTranslation) vocabularyTerms else emptyList()
         // Formatting forces the spellings in vocabulary. Learned words join it only when they carry a capital,
         // as iOS's spellings do; their other words are recognition hints alone.
         val vocabulary = forcedSpellings(terms, learned, learnFixes, translated)
-        return SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
+        val options = SpeechOptions(style, spoken, clean, translated, lowercase, endWithPeriod, formatLists, spokenPunctuation,
             vocabulary, fastEnglish, learned, learnFixes, recognitionHints(terms, learned, learnFixes, translated),
-            if (customVocabulary) wordReplacements else emptyList(), candidates)
+            if (customVocabulary) wordReplacements else emptyList(), candidates, studioTranslation, studioProfile,
+            studioSettings?.review == true)
+        return when {
+            studioTranslation -> options.copy(style = Style.Verbatim, lowercase = false)
+            translated -> options
+            else -> studioSettings?.style?.options(options) ?: options
+        }
     }
 }

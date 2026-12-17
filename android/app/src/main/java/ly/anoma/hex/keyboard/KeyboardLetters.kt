@@ -5,6 +5,8 @@ package ly.anoma.hex.keyboard
 internal object KeyboardLetters {
     private val rows = mapOf(
         "en" to listOf("qwertyuiop", "asdfghjkl", "zxcvbnm"),
+        "colemak" to listOf("qwfpgjluy;", "arstdhneio", "zxcvbkm"),
+        "dvorak" to listOf("',.pyfgcrl", "aoeuidhtns", ";qjkxbmwvz"),
         "es" to listOf("qwertyuiop", "asdfghjklñ", "zxcvbnm"),
         "nb" to listOf("qwertyuiopå", "asdfghjkløæ", "zxcvbnm"),
         "de" to listOf("qwertzuiopü", "asdfghjklöä", "yxcvbnm"),

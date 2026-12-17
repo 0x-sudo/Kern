@@ -1,0 +1,73 @@
+Polish typing suggestions — assets/polish/words.txt
+===================================================
+
+This reduced, frequency-ranked list contains lowercase word forms only. It
+combines counts of Polish speech segments with PoliMorf spellings. Hex
+normalized the text, removed rare missing-mark variants and restricted words,
+discarded the counts, and kept 32,768 words, including a few hand-added
+everyday spellings that are uncommon in parliament. No original
+transcripts, speaker metadata, model, word pairs, or correction rules are
+distributed. The compilation is offered under CC BY 4.0; the PoliMorf
+contribution retains its original BSD 2-Clause notice below.
+
+ParlaMint
+---------
+Tomaž Erjavec et al., Multilingual comparable corpora of parliamentary debates
+ParlaMint 5.0 (Polish subset), CLARIN.SI. https://hdl.handle.net/11356/2004
+Creative Commons Attribution 4.0 International:
+https://creativecommons.org/licenses/by/4.0/ (full text: cc-by-4.0.txt).
+Pinned archive (save as parla.tgz):
+https://www.clarin.si/repository/xmlui/bitstream/handle/11356/2004/ParlaMint-PL.tgz?sequence=23&isAllowed=y
+
+PoliMorf
+--------
+Marcin Woliński, Marcin Miłkowski, Maciej Ogrodniczuk, Adam Przepiórkowski and
+Łukasz Szałkiewicz, PoliMorf 2018-07-23, CLARIN-PL.
+https://hdl.handle.net/11321/577
+Pinned dictionary (save as poli.gz):
+https://clarin-pl.eu/server/api/core/bitstreams/8e213589-3130-4e58-a4c8-96e723661e2a/content
+
+Portions copyright © 2011 Marek Futrega, Piotr Gackiewicz, Mirosław Prywata,
+Włodzimierz Macewicz, Marcin Miłkowski
+Portions copyright © 2007–2018 Zygmunt Saloni, Włodzimierz Gruszczyński,
+Marcin Woliński, Robert Wołosz, Danuta Skowrońska
+Portions copyright © 2011–2018 Institute of Computer Science, Polish Academy of Sciences
+
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+Redistributions of source code must retain the above copyright notice,
+this list of conditions and the following disclaimer.
+Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+THIS SOFTWARE IS PROVIDED BY COPYRIGHT HOLDERS “AS IS” AND ANY EXPRESS
+OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF
+THE POSSIBILITY OF SUCH DAMAGE.
+
+Suggestion exclusions
+---------------------
+List of Dirty, Naughty, Obscene, and Otherwise Bad Words (LDNOOBW), Polish
+list, © 2012–2020 Shutterstock, Inc., and contributors. Creative Commons
+Attribution 4.0 International: https://creativecommons.org/licenses/by/4.0/
+(full text: cc-by-4.0.txt). Hex uses the folded single-word entries as an
+exclusion filter, with its own shared restrictions and common inflections.
+Pinned list (save as blocked.txt):
+https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words/blob/5faf2ba42d7b1c0977169ec3611df25a3c08eb13/pl
+
+Rebuild with android/benchmark/typing/build-polish-words.py, which checks the
+SHA-256 of each download before reading it. The iOS model and validity file
+also depend on the NKJP n-grams. NKJP's licence page names CC BY without a
+version, so this asset uses no NKJP data or iOS-derived word list.

@@ -1,11 +1,6 @@
 package ly.anoma.hex.typing
 
-import android.content.ContentResolver
-import android.content.Context
-import android.provider.UserDictionary
-import java.util.Locale
-
-/** Labs › Keyboard › Learn new words (#3020): which spelling you kept as typed joins Android's personal dictionary. */
+/** Labs › Keyboard › Learn new words (#3020): which spelling you kept as typed joins your Hex profile. */
 internal object LearnedWords {
     /** Whether a kept word may be learned here: the lab on, in a field Hex may learn from that reads words with a model
      * of its own (never a password, URL, `TYPE_NULL` or incognito field, nor a stand-in's keys). */
@@ -53,27 +48,5 @@ internal class PendingKeep {
         val k = kept ?: return null
         kept = null
         return k.takeIf { before == anchor && token == it.word && language == it.language }
-    }
-}
-
-/** Writes and removes Labs › Keyboard › Learn new words' entries in Android's personal dictionary, which the current
- * input method may change without a permission. The keyboard's content observer reads the change back. Any failure
- * leaves the dictionary as it was. Call off the main thread. */
-internal object PersonalDictionary {
-    private const val FREQUENCY = 250
-
-    /** Adds [word] for [language]'s locale; whether Android took it. */
-    fun add(context: Context, word: String, language: String): Boolean = try {
-        UserDictionary.Words.addWord(context, word, FREQUENCY, null, Locale.forLanguageTag(language))
-        true
-    } catch (_: RuntimeException) { false }
-
-    /** Removes the entry [add] made for [word] and [language]. */
-    fun remove(resolver: ContentResolver, word: String, language: String) {
-        try {
-            resolver.delete(UserDictionary.Words.CONTENT_URI,
-                "${UserDictionary.Words.WORD}=? AND ${UserDictionary.Words.LOCALE}=?",
-                arrayOf(word, Locale.forLanguageTag(language).toString()))
-        } catch (_: RuntimeException) {}
     }
 }

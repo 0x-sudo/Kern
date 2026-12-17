@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="access_pad_title">Large-key pad</string>
+    <string name="access_letters">Letters %1$s to %2$s</string>
+    <string name="access_digits">Digits %1$s to %2$s</string>
+    <string name="access_numbers_symbols">Numbers and marks</string>
+    <string name="access_space">Space</string>
+    <string name="access_delete">Delete</string>
+    <string name="access_close">Close pad</string>
+    <string name="access_back">Back to groups</string>
+    <string name="access_select">Select outlined key</string>
+    <string name="access_period">Period</string>
+    <string name="access_comma">Comma</string>
+    <string name="access_question_mark">Question mark</string>
+    <string name="access_exclamation_mark">Exclamation mark</string>
+    <string name="access_apostrophe">Apostrophe</string>
+    <string name="access_studio_intro">Choose how to use the large-key pad. The device saves only your input settings.</string>
+    <string name="access_tap">Tap</string>
+    <string name="access_tap_help">Tap a group, then a key. Use this mode with a screen reader or Android Switch Access.</string>
+    <string name="access_scan">Scan</string>
+    <string name="access_scan_help">The outline moves between keys. Press Select, Space, or Enter to choose the outlined key.</string>
+    <string name="access_dwell">Dwell</string>
+    <string name="access_dwell_help">Hold a finger or keep a pointer still over a key until it selects. Tap Back or Close at any time. Touch exploration pauses dwell and scanning.</string>
+    <string name="access_scan_interval">Time on each key</string>
+    <string name="access_dwell_interval">Time to select a key</string>
+    <string name="access_change_interval">Change to %1$d ms</string>
+    <string name="access_millis">%1$d ms</string>
+    <string name="access_practice">Practice</string>
+    <string name="access_sample">Try typing: hello 2!</string>
+    <string name="access_empty">Practice text is empty.</string>
+    <string name="access_output">Practice text: %1$s</string>
+    <string name="access_clear">Clear practice text</string>
+    <string name="access_open">Open practice pad</string>
+    <string name="access_reader_test">Screen reader test</string>
+    <string name="access_reader_test_note">Use Tap mode in practice. Your saved input method stays the same.</string>
+    <string name="access_reader_steps">With TalkBack, swipe through the keys in order, then explore by touch. Open a group and activate a key. With Android Switch Access, scan the same controls and try Back and Close.</string>
+    <string name="access_dictation_start">Start test dictation</string>
+    <string name="access_dictation_cancel">Cancel test dictation</string>
+    <string name="access_dictation_running">Test dictation started. The microphone is off.</string>
+    <string name="access_dictation_cancelled">Test dictation cancelled. No text was added.</string>
+</resources>

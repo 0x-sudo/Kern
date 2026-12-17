@@ -5,6 +5,9 @@ import android.content.SharedPreferences
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.Locale
+import ly.anoma.hex.CorrectionStrength
+import ly.anoma.hex.ProfileField
+import ly.anoma.hex.TypingProfile
 import ly.anoma.hex.keyboard.CustomHeight
 import ly.anoma.hex.keyboard.HeldDeleteWords
 import ly.anoma.hex.keyboard.HoldDelay
@@ -25,8 +28,29 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         get() = prefs.getBoolean("autoCapitalize", true)
         set(value) { prefs.edit().putBoolean("autoCapitalize", value).apply() }
     var autocorrect: Boolean
-        get() = prefs.getBoolean("autocorrect", true)
-        set(value) { prefs.edit().putBoolean("autocorrect", value).apply() }
+        get() = prefs.getBoolean(AUTOCORRECT, true)
+        set(value) { prefs.edit().putBoolean(AUTOCORRECT, value).apply() }
+    fun correctionStrength(profile: TypingProfile): CorrectionStrength {
+        val saved = prefs.getString(PROFILE_CORRECTION + profile.name, null)
+        return CorrectionStrength.entries.firstOrNull { it.name == saved }
+            ?: if (profile == TypingProfile.Chat && !autocorrect) CorrectionStrength.Suggest else profile.strength
+    }
+    fun setCorrectionStrength(profile: TypingProfile, strength: CorrectionStrength) {
+        prefs.edit().putString(PROFILE_CORRECTION + profile.name, strength.name).apply()
+    }
+    fun fieldProfile(field: ProfileField): TypingProfile? =
+        TypingProfile.from(prefs.getString("profile.field." + field.name, field.defaultProfile?.name))
+    fun setFieldProfile(field: ProfileField, profile: TypingProfile?) {
+        prefs.edit().putString("profile.field." + field.name, profile?.name.orEmpty()).apply()
+    }
+    fun appProfile(app: String): TypingProfile? = TypingProfile.from(prefs.getString(APP_PROFILE + app, null))
+    fun setAppProfile(app: String, profile: TypingProfile?) {
+        prefs.edit().putString(APP_PROFILE + app, profile?.name).apply()
+    }
+    fun appProfiles(): Map<String, TypingProfile> = prefs.all.asSequence()
+        .filter { (key, _) -> key.startsWith(APP_PROFILE) }
+        .mapNotNull { (key, value) -> TypingProfile.from(value as? String)?.let { key.removePrefix(APP_PROFILE) to it } }
+        .toMap().toSortedMap()
     var suggestSwearWords: Boolean
         get() = prefs.getBoolean(SUGGEST_SWEAR_WORDS, false)
         set(value) { prefs.edit().putBoolean(SUGGEST_SWEAR_WORDS, value).apply() }
@@ -330,13 +354,23 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
             replacement.lowercase(Locale.ROOT).replace('\u2019', '\'')).toByteArray()
         return Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes))
     }
-    fun blocked(language: String, original: String, replacement: String) =
-        prefs.getInt(pair(language, original, replacement), 0) >= 2
-    fun undo(language: String, original: String, replacement: String) {
-        val key = pair(language, original, replacement)
+    private fun pairKey(profile: TypingProfile, language: String, original: String, replacement: String): String {
+        val hash = pair(language, original, replacement)
+        return if (profile == TypingProfile.Chat) hash else "${profile.name}.$hash"
+    }
+    fun blocked(language: String, original: String, replacement: String, profile: TypingProfile = TypingProfile.Chat) =
+        prefs.getInt(pairKey(profile, language, original, replacement), 0) >= 2
+    fun block(language: String, original: String, replacement: String, profile: TypingProfile) {
+        prefs.edit().putInt(pairKey(profile, language, original, replacement), 2).apply()
+    }
+    fun undo(language: String, original: String, replacement: String, profile: TypingProfile = TypingProfile.Chat) {
+        val key = pairKey(profile, language, original, replacement)
         prefs.edit().putInt(key, (prefs.getInt(key, 0) + 1).coerceAtMost(2)).apply()
     }
     companion object {
+        const val AUTOCORRECT = "autocorrect"
+        private const val APP_PROFILE = "profile.app."
+        const val PROFILE_CORRECTION = "profile.correction."
         const val SUGGEST_SWEAR_WORDS = "suggestSwearWords"
         const val NUMBER_ROW = "numberRow"
         const val LOCAL_CURRENCY = "localCurrency"

@@ -67,6 +67,8 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
     // whether the word starts a sentence.
     private var before = ""
     private var previousText: String? = null
+    internal var contextWord: String? = null
+        private set
     private var sentenceStart = true
     /** The word a space finished, as it reads and as typed, with its taps and its space tap, while the
      * next word may still revise or join it; [anchor] is the text before the cursor right after its space. */
@@ -119,6 +121,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         this.before = before
         previousText = previousWord(before).takeIf { it.isNotEmpty() }
         previous = model.context(previousText.orEmpty())
+        contextWord = standaloneWord(before)
         sentenceStart = startsSentence(before)
         finished = null
         if (before.isEmpty()) return
@@ -506,6 +509,7 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
      * gives them), your own words keep your spelling unless that is an ordinary word with a stray capital ("Will").
      * With Auto-capitalisation off, no capital you didn't type, your own spellings aside. */
     fun swiped(reading: String, previous: String?): String {
+        if (ExtraWords.swipe.contains(reading)) return reading
         val own = decoder.personal?.owns(reading) == true
         if (!addsCapitals) return if (own) reading else reading.lowercase(Locale.ROOT)
         if (own) return if (reading.drop(1).none { it.isUpperCase() } && ordinary(reading)) reading.lowercase(Locale.ROOT) else reading
@@ -644,13 +648,15 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
             var start = before.length
             while (start > 0) {
                 val c = before[start - 1]
-                if (c.isLetter() || ((c == '\'' || c == '\u2019') && start < before.length && start >= 2 &&
-                        before[start - 2].isLetter())) start-- else break
+                val inside = start < before.length && start >= 2 && wordLetter(before[start - 2])
+                if (wordLetter(c) || (inside && (c == '\'' || c == '\u2019' || c == '\u200C' || c == '\u200D'))) start-- else break
             }
             if (start == before.length) return null
             if (start > 0 && before[start - 1].let { it in "@/.#_-:" || it.isDigit() }) return null
             return before.substring(start).takeIf { it.first().isLetter() }
         }
+        private fun wordLetter(c: Char) = c.isLetter() ||
+            c !in '\uFE00'..'\uFE0F' && (c.category == CharCategory.NON_SPACING_MARK || c.category == CharCategory.COMBINING_SPACING_MARK)
         /** Marks that close a word and correct it as space does. */
         fun endsWord(c: Char) = c in ",.!?;:)\"\u201D"
         // A period after these makes an abbreviation ("approx.", "etc."), never a typo.
@@ -690,7 +696,8 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
          * a word typed with ’ completes and corrects as the same word typed with '. */
         private fun lookup(text: String) = text.replace('\u2019', '\'')
         // The word before the cursor, lowercase; an elided one without its apostrophe ("l'" as "l").
-        fun previousWord(before: String) = before.trimEnd().takeLastWhile { it.isLetter() || it == '\'' || it == '\u2019' }
+        fun previousWord(before: String) = before.trimEnd()
+            .takeLastWhile { wordLetter(it) || it == '\'' || it == '\u2019' || it == '\u200C' || it == '\u200D' }
             .lowercase(Locale.ROOT).replace('\u2019', '\'').trimEnd('\'')
         // The remainder of an elision must be one of the model's reasonably common words: its unigram
         // cost in eighths of a nat at most this. "uva" (93) and "insalata" (98) fit; the junk report's
@@ -716,6 +723,6 @@ internal class TypingWord(val decoder: SpatialDecoder, val spatial: Boolean) {
         fun boundary(c: Char?) = c == null || c.isWhitespace() || c in "([{“‘'«‹„¿¡\",;!?—–"
         /** Whether [before] ends in a word with no space after it yet ("up to", "you'll"): next words
          * follow it as if the space were typed, and a next word picked there puts that space in first. */
-        fun endsBareWord(before: String) = before.lastOrNull()?.let { it.isLetter() || it == '\'' || it == '\u2019' } == true
+        fun endsBareWord(before: String) = before.lastOrNull()?.let { wordLetter(it) || it == '\'' || it == '\u2019' } == true
     }
 }

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="language_studio_secondary">Second dictionary</string>
+    <string name="language_studio_secondary_note">Choose one second language for suggestions on any of the other layouts listed here. It keeps your layout and correction language.</string>
+    <string name="language_studio_context">Use the previous word</string>
+    <string name="language_studio_context_note">Rank second-dictionary suggestions on this device using the previous completed word. This never changes text automatically.</string>
+    <string name="language_studio_transliteration">Transliteration</string>
+    <string name="language_studio_transliteration_note">Choose the script from the suggestion strip for common Roman spellings. Try namaste, nomoshkar, or privet. Unlisted spellings stay as typed.</string>
+    <string name="language_studio_off">Off</string>
+    <string name="language_studio_en">English</string>
+    <string name="language_studio_es">Español</string>
+    <string name="language_studio_fr">Français</string>
+    <string name="language_studio_de">Deutsch</string>
+    <string name="language_studio_it">Italiano</string>
+    <string name="language_studio_nb">Norsk bokmål</string>
+    <string name="language_studio_pt">Português (Brasil)</string>
+    <string name="language_studio_hi">हिन्दी (Hindi)</string>
+    <string name="language_studio_bn">বাংলা (Bengali)</string>
+    <string name="language_studio_ru">Русский (Russian)</string>
+    <string name="language_studio_swipe">Private swipe words</string>
+    <string name="language_studio_swipe_note">Type one Latin-script word. Approve up to %1$d words to swipe, or block up to %1$d swipe results. This list stays on this device.</string>
+    <string name="language_studio_swipe_word">Name or word</string>
+    <string name="language_studio_add_name">Allow this word</string>
+    <string name="language_studio_block_word">Never swipe this word</string>
+    <string name="language_studio_allowed">Allowed</string>
+    <string name="language_studio_blocked">Blocked</string>
+    <string name="language_studio_remove">Remove</string>
+</resources>

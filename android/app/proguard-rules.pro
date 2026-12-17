@@ -17,3 +17,5 @@
     public static int wtf(...);
     public static int println(...);
 }
+
+-keep class ly.anoma.hex.keyboard.LocalRewrite { native <methods>; }

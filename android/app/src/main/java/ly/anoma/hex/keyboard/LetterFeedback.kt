@@ -7,9 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
-import ly.anoma.hex.R
 import ly.anoma.hex.speech.LetterCase
-import ly.anoma.hex.useInter
 import kotlin.math.roundToInt
 
 /** Both callouts live inside the input window. No popup takes focus away from the editor. */
@@ -17,14 +15,14 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
     private val context = host.context
     private fun dp(n: Int) = (context.resources.displayMetrics.density * n).roundToInt()
     private fun face(color: Int, radius: Int, border: Boolean = false) = GradientDrawable().apply {
-        setColor(color); cornerRadius = dp(radius).toFloat()
-        if (border) setStroke(dp(1), paints.popupRim)
+        setColor(color); cornerRadius = paints.studio.radius(radius.toFloat()) * context.resources.displayMetrics.density
+        if (border) setStroke(dp(if (paints.studioEnabled) paints.studio.border.coerceAtLeast(1) else 1).coerceAtLeast(1), paints.popupRim)
     }
     private var panel: LinearLayout? = null
     // While a held key's list is open the keys behind it fade, as Gboard's do, so the list's edges never
     // sit against half a key.
     private val scrim = View(context).apply {
-        setBackgroundColor(context.getColor(R.color.keyboard)); alpha = 0.67f
+        setBackgroundColor(paints.background); alpha = 0.67f
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private var dimmed = false
@@ -80,8 +78,15 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
         }
         for (line in rows.asReversed()) bar.addView(LinearLayout(context).apply {
             for (s in line) addView(TextView(context).apply {
-                text = s; gravity = Gravity.CENTER; setTextColor(paints.ink)
-                useInter(500); textSize = if (hold) 21f else 27f; includeFontPadding = false
+                text = s; gravity = Gravity.CENTER; setTextColor(paints.popupInk)
+                paints.studio.type(this, 500)
+                val nominal = if (hold) 21f else 27f
+                if (paints.studioEnabled) {
+                    val size = (nominal * paints.studio.labelPercent / 100f).roundToInt().coerceAtMost(32)
+                    maxLines = 1
+                    setAutoSizeTextTypeUniformWithConfiguration(10, size, 1, android.util.TypedValue.COMPLEX_UNIT_DIP)
+                } else textSize = nominal
+                includeFontPadding = false
             }, LinearLayout.LayoutParams(cell, -1))
         }, LinearLayout.LayoutParams(-1, rowHeight))
         panel = bar; highlight()
@@ -105,7 +110,7 @@ internal class LetterFeedback(private val host: ViewGroup, private val paints: K
                 val label = cells.getChildAt(i) as TextView
                 val on = holding && r == row && i == index
                 label.background = if (on) face(paints.choice, 7) else null
-                label.setTextColor(if (on) paints.choiceInk else paints.ink)
+                label.setTextColor(if (on) paints.choiceInk else paints.popupInk)
             }
         }
     }

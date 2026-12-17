@@ -13,6 +13,8 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import ly.anoma.hex.BuildConfig
+import ly.anoma.hex.R
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.sqrt
@@ -140,8 +142,11 @@ internal class MicCapture(
     private val insert: (String, String, SpeechOptions, Int) -> Unit,
     /** Speech began in a recording started with a [SpeechEnd] (Labs › Dictation › Speech recognizer for apps). */
     private val speaking: () -> Unit = {},
+    /** Optional display-only draft from the current long dictation. Null clears it; never put it in the editor. */
+    private val preview: ((String?) -> Unit)? = null,
 ) {
-    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?) {
+    private class Ticket(val options: SpeechOptions, val field: Int, val end: SpeechEnd?, val audio: Context?,
+                         val long: LongSpeechTranscript?) {
         val job = jobs.incrementAndGet()
         @Volatile var finish = false
         @Volatile var cancelled = false
@@ -162,6 +167,10 @@ internal class MicCapture(
         var recorded = 0
         var kept = 0
         var spent: SpeechModel.Spent? = null
+        // The recorder owns the next audio slot. The transcription thread owns the transcript and its notes.
+        var reserved = long != null
+        var chunkError: String? = null
+        var chunkNote: String? = null
         // Labs › Dictation sounds, as it was when the dictation started: whether it plays them, the start sound's length
         // plus START_GUARD_EXTRA_MS, whether the start sound is still to play or be dropped, when the zeroed head of the
         // recording ends (uptime ms: when the start sound played plus that guard; 0: nothing to zero), whether the start
@@ -177,6 +186,8 @@ internal class MicCapture(
     private val main = Handler(Looper.getMainLooper())
     private val recorder = Executors.newSingleThreadExecutor { Thread(it, "Hex dictation") }
     private val transcriber = Executors.newSingleThreadExecutor { Thread(it, "Hex transcription") }
+    private val longSlots = LongSpeechSlots()
+    private var closed = false
     /** The dictation holding the microphone. */
     private var active: Ticket? = null
     /** Dictations that stopped recording, oldest first, until their text is inserted. */
@@ -186,14 +197,20 @@ internal class MicCapture(
     var phase = SpeechPhase.Idle
         private set
     /** Whether a new dictation can start: nothing holds the microphone. */
-    val canStart get() = active == null
+    val canStart get() = active == null && !closed
 
     /** [field]: the keyboard's number for the field it is spoken in, handed back with the text. [end]: the recording
-     * also stops by itself once the speech ends (null: only ✓ or the 1-minute stop end it). [audio]: the context the
+     * also stops by itself once the speech ends (null: ✓ or the recording limit). [audio]: the context the
      * microphone is opened with, so Android counts it for the app that asked (null: Hex's own). */
     fun start(options: SpeechOptions, field: Int = 0, end: SpeechEnd? = null, audio: Context? = null) {
-        if (active != null) return
-        val ticket = Ticket(options, field, end, audio)
+        if (!canStart) return
+        val long = BuildConfig.VOICE && end == null &&
+            (place == DictationPlace.Keyboard || place == DictationPlace.Home) && context.longDictation
+        if (long && !longSlots.reserve()) {
+            publish(current(), context.getString(R.string.long_dictation_busy))
+            return
+        }
+        val ticket = Ticket(options, field, end, audio, if (long) LongSpeechTranscript(options) else null)
         DictationSounds.prepare(context)?.let { ticket.sounds = true; ticket.guardMs = it; ticket.startPending = true }
         active = ticket
         publish(SpeechPhase.Opening)
@@ -207,9 +224,11 @@ internal class MicCapture(
             try {
                 record(ticket)
             } catch (_: SecurityException) {
-                complete(ticket, "Allow the microphone in Hex", failed = true)
+                recordingFailed(ticket, "Allow the microphone in Hex")
             } catch (_: Exception) {
-                complete(ticket, "Microphone unavailable. Try again.", failed = true)
+                recordingFailed(ticket, "Microphone unavailable. Try again.")
+            } finally {
+                if (ticket.reserved) longSlots.release()
             }
         }
     }
@@ -220,6 +239,7 @@ internal class MicCapture(
         val ticket = active ?: return
         if (ticket.tickAt == 0L) ticket.tickAt = System.nanoTime()
         ticket.finish = true
+        if (ticket.long != null) preview?.invoke(null)
         publish(SpeechPhase.Transcribing)
     }
 
@@ -232,6 +252,8 @@ internal class MicCapture(
             if (ticket.sounds && ticket.startSounded) DictationSounds.play(SoundCue.Cancel)
             ticket.cancelled = true
             active = null
+            if (ticket.long != null) preview?.invoke(null)
+            abortDiscardedDecode()
             publish(current())
         } else cancel(sound = true)
     }
@@ -250,15 +272,26 @@ internal class MicCapture(
         // A recording counts once its start sound played, like the stop sound; a transcribing one already sounded both.
         val discarded = active?.takeIf { it.startSounded } ?: queue.firstOrNull()
         if (sound && discarded?.sounds == true) DictationSounds.play(SoundCue.Cancel)
+        if (active?.long != null) preview?.invoke(null)
         active?.cancelled = true
         active = null
         queue.forEach { it.cancelled = true }
         queue.clear()
-        decoding?.takeIf { it.cancelled }?.let { recognizer.abort(it.job) }
+        abortDiscardedDecode()
         publish(SpeechPhase.Idle)
     }
 
-    fun close() { cancel(); recorder.shutdownNow(); transcriber.shutdownNow() }
+    private fun abortDiscardedDecode() {
+        decoding?.takeIf { it.cancelled }?.let { runCatching { recognizer.abort(it.job) } }
+    }
+
+    fun close() {
+        closed = true
+        cancel()
+        // Cancelled transcription tasks still run their audio-slot cleanup.
+        recorder.shutdown()
+        transcriber.shutdown()
+    }
 
     private fun current() = when {
         active != null -> phase.takeIf { it == SpeechPhase.Opening || it == SpeechPhase.Listening } ?: SpeechPhase.Listening
@@ -325,6 +358,79 @@ internal class MicCapture(
             if (inserted != 0L) ms(inserted) else null, spent.cpuMs, spent.timings, spent.ran, spent.threads, spent.choice)
     }
 
+    private fun recordingFailed(ticket: Ticket, note: String) {
+        if (ticket.long == null) complete(ticket, note, failed = true)
+        else finishLong(ticket, note, failed = true)
+    }
+
+    /** Hand off one reserved buffer, then reserve capacity for the next without waiting for inference. */
+    private fun decodeChunk(ticket: Ticket, chunk: LongSpeechChunks.Chunk, more: Boolean): Boolean {
+        if (ticket.cancelled) return false
+        val draft = checkNotNull(ticket.long)
+        check(ticket.reserved)
+        transcriber.execute {
+            decoding = ticket
+            try {
+                if (ticket.cancelled) return@execute
+                val options = draft.options(chunk.continued)
+                val heard = recognizer.decode(chunk.pcm, chunk.pcm.size, options, ticket.job)
+                if (ticket.cancelled) return@execute
+                if (heard.text == null) ticket.chunkError = "Couldn’t transcribe. Try again."
+                ticket.chunkNote = heard.note ?: ticket.chunkNote
+                val written = heard.spoken?.takeIf { it in options.languages }?.let(options::writtenIn) ?: options
+                val fresh = draft.add(heard.text.orEmpty(), written, chunk.continued)
+                if (preview != null && fresh.isNotEmpty()) {
+                    val line = fresh.takeLast(180)
+                    main.post {
+                        if (active === ticket && phase == SpeechPhase.Listening && !ticket.finish && !ticket.left && !ticket.cancelled)
+                            preview.invoke(line)
+                    }
+                }
+            } catch (_: UnsatisfiedLinkError) {
+                ticket.chunkError = "Speech model unavailable"
+                draft.add("", ticket.options, continued = false)
+            } catch (_: Exception) {
+                ticket.chunkError = "Couldn’t transcribe. Try again."
+                draft.add("", ticket.options, continued = false)
+            } finally {
+                decoding = null
+                chunk.pcm.fill(0)
+                longSlots.release()
+            }
+        }
+        ticket.reserved = more && longSlots.reserve()
+        return ticket.reserved
+    }
+
+    private fun finishLong(ticket: Ticket, note: String?, failed: Boolean = false) = main.post {
+        if (ticket.cancelled) return@post
+        if (active === ticket) {
+            preview?.invoke(null)
+            active = null
+        }
+        queue.addLast(ticket)
+        // Chunk tasks were submitted in sample order, and this runs after the last one.
+        // Single-decode diagnostics and model tuning do not describe chunked sessions.
+        transcriber.execute {
+            if (ticket.cancelled) return@execute
+            try {
+                val result = checkNotNull(ticket.long).result()
+                if (ticket.cancelled) return@execute
+                val error = ticket.chunkError
+                if (result == null || result.text.isEmpty()) {
+                    complete(ticket, note ?: error ?: "No speech heard", failed = failed || error != null)
+                } else {
+                    val shown = if (error != null) context.getString(R.string.long_dictation_partial)
+                        else dictationNote(note, ticket.chunkNote)
+                    complete(ticket, shown, result.text, result.heard, result.options, failed)
+                }
+            } catch (_: Exception) {
+                complete(ticket, "Couldn’t transcribe. Try again.", failed = true)
+            }
+        }
+        publish(current())
+    }
+
     /** Recording stopped with audio to transcribe: queue it behind earlier dictations. [note] goes with its text. */
     private fun transcribe(ticket: Ticket, pcm: ShortArray, count: Int, note: String?) = main.post {
         if (active === ticket) active = null
@@ -358,15 +464,17 @@ internal class MicCapture(
 
     // Transient exclusive audio focus pauses/ducks media while listening, VOICE_RECOGNITION selects Android's
     // speech input path, and API 31 setCommunicationDevice routes connected Bluetooth HFP/BLE headsets.
-    // Capture dies before inference starts. No audio or transcript is written to storage.
+    // Long dictation can decode earlier chunks while capture is active. No audio or transcript is written to storage.
     @SuppressLint("MissingPermission")
     private fun record(ticket: Ticket) {
         if (ticket.cancelled) return
         val rate = 16_000
         val block = rate / 25
+        val chunks = ticket.long?.let { LongSpeechChunks(rate) }
+        val limit = rate * (if (chunks == null) 60 else LONG_SPEECH_SECONDS)
         val minBuffer = AudioRecord.getMinBufferSize(rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         check(minBuffer > 0)
-        val pcm = ShortArray(rate * 60)
+        val pcm = ShortArray(if (chunks == null) limit else block)
         val audioManager = context.getSystemService(AudioManager::class.java)
         val focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE)
             .setAudioAttributes(AudioAttributes.Builder()
@@ -389,9 +497,13 @@ internal class MicCapture(
         val edges = SpeechEdges(rate)
         var lastUpdate = 0L
         var recordingStarted = 0L
+        var deadline = 0L
         val silence = Silenced(rate)
         var silenced = false
         var spoke = false
+        var fellBehind = false
+        var stalled = false
+        var timedOut = false
         try {
             check(record.state == AudioRecord.STATE_INITIALIZED)
             if (!ticket.cancelled && !ticket.finish) {
@@ -411,44 +523,57 @@ internal class MicCapture(
                         }?.let(record::setPreferredDevice)
                     }
                 }
-                record.startRecording()
-                recordingStarted = SystemClock.uptimeMillis()
-                check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
-                main.post {
-                    if (active === ticket && !ticket.finish) {
-                        publish(SpeechPhase.Listening)
-                        // Labs › Dictation sounds: the microphone is open. What it hears of this is zeroed below.
-                        // A start sound still waiting for its set is dropped once the dictation stopped or was discarded,
-                        // so it never plays after the microphone closed.
-                        if (ticket.sounds) DictationSounds.play(SoundCue.Start,
-                            wanted = { active === ticket && !ticket.finish && !ticket.cancelled }) { at -> startPlayed(ticket, at) }
-                    } else ticket.startPending = false
+                if (!ticket.cancelled && !ticket.finish) {
+                    record.startRecording()
+                    recordingStarted = SystemClock.uptimeMillis()
+                    deadline = SystemClock.elapsedRealtime() + LONG_SPEECH_SECONDS * 1000L
+                    check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                    main.post {
+                        if (active === ticket && !ticket.finish) {
+                            publish(SpeechPhase.Listening)
+                            // A queued start cue is dropped once this recording stops or is discarded.
+                            if (ticket.sounds) DictationSounds.play(SoundCue.Start,
+                                wanted = { active === ticket && !ticket.finish && !ticket.cancelled }) { at -> startPlayed(ticket, at) }
+                        } else ticket.startPending = false
+                    }
                 }
             }
             var emptyReads = 0
-            while (!ticket.finish && !ticket.cancelled && !silenced && count < pcm.size) {
-                val n = record.read(pcm, count, minOf(block, pcm.size - count), AudioRecord.READ_BLOCKING)
+            while (!ticket.finish && !ticket.cancelled && !silenced && count < limit) {
+                if (chunks != null && SystemClock.elapsedRealtime() >= deadline) {
+                    timedOut = true
+                    break
+                }
+                val from = if (chunks == null) count else 0
+                val length = minOf(block, limit - count, chunks?.remaining ?: block)
+                val mode = if (chunks == null) AudioRecord.READ_BLOCKING else AudioRecord.READ_NON_BLOCKING
+                val n = record.read(pcm, from, length, mode)
                 if (n == 0) {
-                    if (++emptyReads <= 10) continue
-                    if (count > 0) break
+                    if (chunks != null) {
+                        if (++emptyReads <= 100) { Thread.sleep(10); continue }
+                    } else if (++emptyReads <= 10) continue
+                    if (count > 0) { stalled = true; break }
                     error("AudioRecord returned 0")
                 }
                 if (n < 0) {
-                    if (count > 0) break
+                    if (count > 0) { stalled = true; break }
                     error("AudioRecord read error: $n")
                 }
                 emptyReads = 0
                 // The start sound and START_GUARD_EXTRA_MS after it are silence to Whisper (0 with the lab off).
                 val muted = startMuteSamples(ticket.startPending, ticket.muteEndsAt, recordingStarted, rate)
-                if (count < muted) pcm.fill(0, count, minOf(count + n, muted))
-                val heardFrom = maxOf(count, muted)
-                if (heardFrom < count + n && silence.block(pcm, heardFrom, count + n)) silenced = true
+                val heardFrom = from + (muted - count).coerceIn(0, n)
+                if (from < heardFrom) pcm.fill(0, from, heardFrom)
+                if (heardFrom < from + n && silence.block(pcm, heardFrom, from + n)) silenced = true
                 var energy = 0.0
-                for (i in count until count + n) energy += pcm[i].toDouble() * pcm[i]
+                for (i in from until from + n) energy += pcm[i].toDouble() * pcm[i]
                 val rms = sqrt(energy / n) / 32768.0
-                if (rms > .004) voiced += n
-                edges.block(count, n, rms > .004)
+                val voice = rms > .004
+                if (voice) voiced += n
+                if (chunks == null) edges.block(count, n, voice)
                 count += n
+                val chunk = chunks?.append(pcm, n, voice)
+                if (chunk != null && !decodeChunk(ticket, chunk, more = true)) { fellBehind = true; break }
                 val end = ticket.end
                 if (end != null) {
                     if (!spoke && edges.first >= 0) {
@@ -479,6 +604,19 @@ internal class MicCapture(
         // dictation whose start sound never played (stopped before the microphone opened) stays silent.
         if (ticket.sounds && !ticket.cancelled) main.post {
             if (ticket.startSounded && !ticket.cancelled) { ticket.stopSoundAt = SystemClock.uptimeMillis(); DictationSounds.play(SoundCue.Stop) }
+        }
+        if (chunks != null) {
+            if (ticket.cancelled) return
+            if (!fellBehind) chunks.finish()?.let { decodeChunk(ticket, it, more = false) }
+            val note = when {
+                silenced -> MIC_MUTED_NOTE
+                stalled -> "Microphone unavailable. Try again."
+                fellBehind -> context.getString(R.string.long_dictation_behind)
+                timedOut || count == limit -> context.getString(R.string.long_dictation_limit, LONG_SPEECH_SECONDS / 60)
+                else -> null
+            }
+            finishLong(ticket, note, failed = silenced || stalled)
+            return
         }
         ticket.recorded = count
         val span = speechSpan(edges.first, edges.last, count, rate)

@@ -5,9 +5,13 @@ import android.content.ClipDescription
 import android.content.Context
 import android.os.PersistableBundle
 import android.util.AtomicFile
+import ly.anoma.hex.PrivateDataProfiles
+import ly.anoma.hex.Profiles
 import java.io.File
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -27,11 +31,36 @@ internal object ClipboardRules {
     /** On Hex's own copies (Home's Copy, the Quick Settings tile, Diagnostics), so a dictation never joins the history. */
     const val OWN = "ly.anoma.hex.extra.OWN_COPY"
 
+    private val shortDigits = """\p{Nd}(?:[\p{Zs}\p{Pd}\t]*\p{Nd}){3,7}"""
+    private val numericCode = Regex(shortDigits)
+    private val codeInMessage = Regex("""(?<![\p{L}\p{N}])$shortDigits(?![\p{L}\p{N}])""")
+    private val formatting = Regex("""\p{Cf}""")
+    private val verification = Regex(
+        """\b(?:otp|mfa code|2fa code|one[\s\p{Pd}]+time[\s\p{Pd}]+(?:code|password|passcode|pin)|""" +
+            """(?:verification|authentication|security|confirmation|login|log[\s\p{Pd}]+in|sign[\s\p{Pd}]+in|""" +
+            """access|temporary|activation|reset)[\s\p{Pd}]+(?:code|passcode|pin)|""" +
+            """(?:sms|text message)[\s\p{Pd}]+code)\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val codeMessage = Regex(
+        """\b(?:your\b[^\r\n:.!?]{0,48}\b(?:code|passcode|pin)\b|""" +
+            """(?:code|passcode|pin)\s*:|(?:do not|don['’]t|never)\s+share\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val originBoundCode = Regex("""(?m)^@[A-Za-z0-9.-]+\.[A-Za-z]+[ \t]+#[A-Za-z0-9]{4,12}(?:[ \t]|$)""")
+
+    /** shortcut: SMS cues are English; expand them if locale-specific messages are found in history. */
+    fun apparentCode(text: String): Boolean {
+        val normalized = text.replace(formatting, "").trim()
+        return numericCode.matches(normalized) || verification.containsMatchIn(normalized) || originBoundCode.containsMatchIn(normalized) ||
+            (codeInMessage.containsMatchIn(normalized) && codeMessage.containsMatchIn(normalized))
+    }
+
     /** Whether a copy is kept: text only, never one marked sensitive or Hex's own, none copied while a password field
-     * or a field that asks not to be learned from is open, and nothing blank or very long. */
+     * or a field that asks not to be learned from is open, and no apparent temporary codes. */
     fun keeps(text: String?, isText: Boolean, sensitive: Boolean, own: Boolean, secureField: Boolean, noLearning: Boolean) =
         isText && !sensitive && !own && !secureField && !noLearning &&
-            text != null && text.isNotBlank() && text.length <= MAX_LENGTH
+            text != null && text.isNotBlank() && text.length <= MAX_LENGTH && !apparentCode(text)
 
     /** A clip's description marks it sensitive: the Android 13 constant and the literal key password managers set below
      * it are the same key. [extra] reads one boolean of the description's extras. */
@@ -60,8 +89,8 @@ internal object ClipboardRules {
         return pinned.sortedByDescending { it.copiedAt }.take(PINNED) + recent.sortedByDescending { it.copiedAt }.take(RECENT)
     }
 
-    fun pin(items: List<CopiedText>, text: String, on: Boolean) =
-        ordered(items.map { if (it.text == text) it.copy(pinned = on) else it })
+    fun pin(items: List<CopiedText>, item: CopiedText, on: Boolean) =
+        ordered(items.map { if (it == item) it.copy(pinned = on) else it })
     fun delete(items: List<CopiedText>, text: String) = items.filter { it.text != text }
     /** Clear: every unpinned text goes, pinned ones stay. */
     fun clear(items: List<CopiedText>) = items.filter { it.pinned }
@@ -110,7 +139,7 @@ internal class ClipboardPersistence<T>(
     }
 
     private val lock = Any()
-    private var pending: Action<T>? = null
+    private val pending = LinkedHashMap<File, Action<T>>()
     private var running = false
 
     fun save(file: File, snapshot: T) = enqueue(Action.Write(file, snapshot))
@@ -119,7 +148,7 @@ internal class ClipboardPersistence<T>(
     private fun enqueue(action: Action<T>) {
         val start: Boolean
         synchronized(lock) {
-            pending = action
+            pending[action.file] = action
             start = !running
             if (start) running = true
         }
@@ -130,9 +159,8 @@ internal class ClipboardPersistence<T>(
         try {
             while (true) {
                 val next = synchronized(lock) {
-                    val a = pending ?: run { running = false; return }
-                    pending = null
-                    a
+                    val file = pending.keys.firstOrNull() ?: run { running = false; return }
+                    pending.remove(file) ?: error("Missing queued clipboard operation")
                 }
                 runCatching {
                     when (next) {
@@ -148,16 +176,17 @@ internal class ClipboardPersistence<T>(
     }
 }
 
-/** The kept texts on this phone: one small file in noBackupFilesDir, which no backup and no transfer to a new phone
- * copies, read once per process and written asynchronously on each change. Nothing leaves the phone. */
+/** Opt-in history, with separate files for each profile. Older unscoped data is never shown in the keyboard. */
 internal object ClipboardHistory {
     private const val FILE = "clipboard-history.json"
     private data class Snapshot(val seen: Long, val items: List<CopiedText>)
-
-    private var loaded: List<CopiedText>? = null
-    /** The newest copy already looked at: reopening the keyboard never brings back a deleted text, and turning the lab
-     * on keeps only what is copied after. */
-    private var seen = 0L
+    private val loaded = HashMap<String, Snapshot>()
+    private val offered = HashMap<String, Long>()
+    private var captureFloor = System.currentTimeMillis()
+    private var capturingProfile: String? = null
+    private var legacyErased = false
+    private val changes = MutableStateFlow(0L)
+    val revision = changes.asStateFlow()
 
     private val persistence = ClipboardPersistence<Snapshot>(
         executor = Executors.newSingleThreadExecutor { Thread(it, "Hex clipboard history").apply { isDaemon = true } },
@@ -167,85 +196,141 @@ internal object ClipboardHistory {
     /** Told after each change, so the keyboard sets its timer for the next expiry again. */
     @Volatile var changed: (() -> Unit)? = null
 
-    private fun targetFile(context: Context) = File(context.applicationContext.noBackupFilesDir, FILE)
-    private fun file(context: Context) = AtomicFile(targetFile(context))
+    private fun targetFile(context: Context, profile: String? = null) =
+        File(context.applicationContext.noBackupFilesDir, if (profile == null) FILE else "clipboard-$profile.json")
 
-    /** Expired texts leave the file now, not when someone next looks; returns when the next one expires, if any. */
+    /** Purge profiles even when they are not active. */
     @Synchronized fun purge(context: Context, now: Long = System.currentTimeMillis()): Long? =
-        ClipboardRules.nextExpiry(items(context, now), now)
+        PrivateDataProfiles.mapNotNull { ClipboardRules.nextExpiry(inspect(context, it, now), now) }.minOrNull()
 
-    @Synchronized fun items(context: Context, now: Long = System.currentTimeMillis()): List<CopiedText> {
-        val all = loaded ?: read(context)
-        val current = ClipboardRules.current(all, now)
-        val changed = loaded == null && current != all || loaded != null && current != loaded
-        loaded = current
-        if (changed) write(context)
+    @Synchronized fun items(context: Context, now: Long = System.currentTimeMillis()): List<CopiedText> =
+        if (Profiles.shielded) emptyList() else inspect(context, Profiles.active, now)
+
+    @Synchronized fun inspect(context: Context, profile: String, now: Long = System.currentTimeMillis()): List<CopiedText> {
+        val all = snapshot(context, profile)
+        val current = ClipboardRules.current(all.items, now)
+        if (current != all.items) write(context, profile, all.copy(items = current))
         return current
     }
 
-    /** The lab turned on: only copies made from now on are kept. */
-    @Synchronized fun begin(context: Context) {
-        items(context)
-        seen = maxOf(seen, System.currentTimeMillis())
-        write(context)
+    /** Refresh when changing profile or shield, before a clipboard callback can replay the primary clip. */
+    @Synchronized fun profileChanged() {
+        capturingProfile = Profiles.active
+        captureFloor = System.currentTimeMillis()
         changed?.invoke()
+    }
+
+    /** Turning history on also excludes any earlier primary clip. */
+    @Synchronized fun begin(context: Context) {
+        profileChanged()
+        purge(context)
     }
 
     /** The primary clip changed, or the keyboard opened on one it may have missed. The clip itself is asked for only
      * once its description allows keeping it. */
     @Synchronized fun copied(context: Context, description: ClipDescription?, clip: () -> ClipData?,
                              secureField: Boolean, noLearning: Boolean) {
-        description ?: return
-        val at = description.timestamp.takeIf { it > 0 } ?: System.currentTimeMillis()
-        val items = items(context)
-        if (at <= seen) return
-        seen = at
+        if (description == null || Profiles.shielded) return
+        val profile = Profiles.active
+        if (capturingProfile != profile) profileChanged()
+        val at = description.timestamp
+        val now = System.currentTimeMillis()
+        if (at <= captureFloor || now - at !in 0 until ClipboardRules.LIFETIME_MS) return
+        val items = inspect(context, profile, now)
+        val snapshot = snapshot(context, profile)
+        if (at <= snapshot.seen) return
         val extras = description.extras
         val isText = description.hasMimeType("text/*")
         val sensitive = ClipboardRules.sensitive { extras?.getBoolean(it) == true }
         val own = ClipboardRules.own { extras?.getBoolean(it) == true }
-        if (!ClipboardRules.keeps("-", isText, sensitive, own, secureField, noLearning)) { write(context); return }
         // The first item's own text only: coerceToText would open a content: address.
-        val text = clip()?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
-        if (!ClipboardRules.keeps(text, isText, sensitive, own, secureField, noLearning)) { write(context); return }
-        update(context, ClipboardRules.add(items, text!!, at))
+        val text = if (ClipboardRules.keeps("-", isText, sensitive, own, secureField, noLearning))
+            clip()?.takeIf { copy ->
+                val actual = copy.description
+                copy.itemCount > 0 && actual.timestamp == at && actual.hasMimeType("text/*") &&
+                    !ClipboardRules.sensitive { actual.extras?.getBoolean(it) == true } &&
+                    !ClipboardRules.own { actual.extras?.getBoolean(it) == true }
+            }?.getItemAt(0)?.text?.toString() else null
+        if (Profiles.shielded || profile != Profiles.active) return
+        val next = if (ClipboardRules.keeps(text, isText, sensitive, own, secureField, noLearning))
+            ClipboardRules.add(items, text!!, at) else items
+        write(context, profile, Snapshot(at, next))
+        if (items != next) changed?.invoke()
     }
 
     /** Labs › Keyboard › Offer what I just copied: the newest copy already tapped, dismissed or typed past, in memory
      * only (a copy is offered for 2 minutes, so a restarted process at most offers it once more). */
-    private var offered = 0L
     /** The copy the strip may offer now ([JustCopied.fresh]). */
-    @Synchronized fun fresh(context: Context, now: Long = System.currentTimeMillis()): CopiedText? =
-        JustCopied.fresh(items(context, now), now, offered)
+    @Synchronized fun fresh(context: Context, now: Long = System.currentTimeMillis()): CopiedText? {
+        val profile = Profiles.active
+        return if (Profiles.shielded) null else JustCopied.fresh(inspect(context, profile, now), now, offered[profile] ?: 0)
+    }
     /** The copy made at [copiedAt] was tapped, dismissed or typed past: it is never offered again. */
-    @Synchronized fun offered(copiedAt: Long) { offered = maxOf(offered, copiedAt) }
+    @Synchronized fun offered(copiedAt: Long) {
+        val profile = Profiles.active
+        offered[profile] = maxOf(offered[profile] ?: 0, copiedAt)
+    }
 
-    @Synchronized fun pin(context: Context, text: String, on: Boolean) =
-        update(context, ClipboardRules.pin(items(context), text, on))
-    @Synchronized fun delete(context: Context, text: String) = update(context, ClipboardRules.delete(items(context), text))
-    @Synchronized fun clearUnpinned(context: Context) = update(context, ClipboardRules.clear(items(context)))
+    /** The confirmation applies to the exact clip and profile displayed, even if a copy arrived meanwhile. */
+    @Synchronized fun pin(context: Context, profile: String, item: CopiedText, on: Boolean) {
+        if (Profiles.shielded || Profiles.active != profile) return
+        val current = inspect(context, profile)
+        val next = ClipboardRules.pin(current, item, on)
+        if (next != current) update(context, profile, next)
+    }
+    @Synchronized fun delete(context: Context, text: String, profile: String = Profiles.active) =
+        update(context, profile, ClipboardRules.delete(inspect(context, profile), text))
+    @Synchronized fun clearUnpinned(context: Context) {
+        if (Profiles.shielded) return
+        val profile = Profiles.active
+        update(context, profile, ClipboardRules.clear(inspect(context, profile)))
+    }
+
+    @Synchronized fun clearProfile(context: Context, profile: String) {
+        loaded[profile] = Snapshot(System.currentTimeMillis(), emptyList())
+        offered.remove(profile)
+        persistence.delete(targetFile(context, profile))
+        publish()
+    }
+
+    @Synchronized fun legacyCount(context: Context): Int = if (legacyErased) 0 else read(targetFile(context)).items.size
+    @Synchronized fun eraseLegacy(context: Context) {
+        legacyErased = true
+        persistence.delete(targetFile(context))
+        changes.value++
+    }
+
     /** The lab turned off: every text goes, from memory and from the phone. */
     @Synchronized fun deleteAll(context: Context) {
-        loaded = emptyList(); seen = 0L; offered = 0L
-        persistence.delete(targetFile(context))
+        PrivateDataProfiles.forEach { clearProfile(context, it) }
+        eraseLegacy(context)
+    }
+
+    private fun update(context: Context, profile: String, items: List<CopiedText>) {
+        write(context, profile, snapshot(context, profile).copy(items = items))
         changed?.invoke()
     }
 
-    private fun update(context: Context, items: List<CopiedText>) {
-        loaded = ClipboardRules.current(items, System.currentTimeMillis())
-        write(context)
+    private fun publish() {
+        changes.value++
         changed?.invoke()
     }
 
-    private fun read(context: Context): List<CopiedText> = runCatching {
-        val json = JSONObject(String(file(context).readFully()))
-        seen = json.optLong("seen")
+    private fun snapshot(context: Context, profile: String) = loaded.getOrPut(profile) { read(targetFile(context, profile)) }
+
+    private fun read(target: File): Snapshot = runCatching {
+        val json = JSONObject(String(AtomicFile(target).readFully()))
         val list = json.getJSONArray("items")
-        List(list.length()) { i -> list.getJSONObject(i).let { CopiedText(it.getString("text"), it.getLong("at"), it.optBoolean("pinned")) } }
-    }.getOrDefault(emptyList())
+        val items = List(list.length()) { i ->
+            list.getJSONObject(i).let { CopiedText(it.getString("text"), it.getLong("at"), it.optBoolean("pinned")) }
+        }
+        Snapshot(json.optLong("seen"), items)
+    }.getOrDefault(Snapshot(0, emptyList()))
 
-    private fun write(context: Context) {
-        persistence.save(targetFile(context), Snapshot(seen, loaded.orEmpty().toList()))
+    private fun write(context: Context, profile: String, snapshot: Snapshot) {
+        if (loaded[profile]?.items != snapshot.items) changes.value++
+        loaded[profile] = snapshot
+        persistence.save(targetFile(context, profile), snapshot)
     }
 
     private fun writeSnapshot(target: File, snapshot: Snapshot) {

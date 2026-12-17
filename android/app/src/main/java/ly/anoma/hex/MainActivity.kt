@@ -43,21 +43,18 @@ import kotlinx.coroutines.delay
 import ly.anoma.hex.keyboard.speechNote
 import ly.anoma.hex.speech.*
 import ly.anoma.hex.typing.TypingPreferences
-import ly.anoma.hex.updates.Updates
 
 internal data class Setup(val mic: Boolean = false, val enabled: Boolean = false, val chosen: Boolean = false,
                          val micNeedsSettings: Boolean = false) {
-    val ready get() = mic && enabled && chosen
+    val ready get() = enabled && chosen
     /** Setup's one button: the next step Android needs a person for, in order, so a step already done is skipped. */
     val next get() = when {
-        !mic -> if (micNeedsSettings) Next.MicrophoneSettings else Next.Microphone
         !enabled -> Next.Keyboard
         !chosen -> Next.Choose
         else -> Next.Try
     }
 }
 internal enum class Next(val label: Int) {
-    Microphone(R.string.setup_next_microphone), MicrophoneSettings(R.string.setup_next_settings),
     Keyboard(R.string.setup_next_keyboard), Choose(R.string.setup_next_choose), Try(R.string.setup_next_try)
 }
 
@@ -95,7 +92,8 @@ class MainActivity : ComponentActivity() {
         capture = MicCapture(applicationContext, LocalSpeech(applicationContext), DictationPlace.Home,
             // Home's Dictate bar too: onStop cancels, so the screen mustn't sleep mid-dictation.
             update = { next, reason -> phase = next; notice = speechNote(reason); window.keepAwake(next) },
-            meter = {}, insert = { text, _, _, _ -> transcript = text })
+            meter = {}, insert = { text, _, _, _ -> transcript = text },
+            preview = { if (it != null || phase == SpeechPhase.Listening) transcript = it.orEmpty() })
         // Setup is page 1 and its try page 2 (page 0, the welcome before them, is now part of page 1); Home is 3.
         page = prefs.getInt("page", 1).coerceIn(1, 3)
         // The keyboard's Settings tool opens Hex on its Keyboard page for the launch that carried the extra.
@@ -104,9 +102,7 @@ class MainActivity : ComponentActivity() {
         val fromHistory = (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0
         val startPage = if (savedInstanceState == null && !fromHistory) intent.getStringExtra(EXTRA_PAGE) else null
         intent.removeExtra(EXTRA_PAGE)
-        // Debug builds only: am start --ez feedback_drop_first_response true loses Send feedback's first answer, to
-        // show that the retry, with the same Idempotency-Key, gets the same issue back.
-        if (BuildConfig.DEBUG) ly.anoma.hex.feedback.Feedback.dropFirstResponse = intent.getBooleanExtra("feedback_drop_first_response", false)
+        if (startPage == "studio" || startPage == PAGE_KEYBOARD) page = 3
         // Debug builds only: am start --es cpu_capacity 300,300,1024,1024 (right after a force-stop, before any dictation)
         // rates the cores as given, so an emulator, which the kernel doesn't rate, keeps dictation's threads pinned.
         if (BuildConfig.DEBUG) intent.getStringExtra("cpu_capacity")?.let { given ->
@@ -115,20 +111,18 @@ class MainActivity : ComponentActivity() {
         for (name in listOf(Settings.Secure.DEFAULT_INPUT_METHOD, Settings.Secure.ENABLED_INPUT_METHODS))
             contentResolver.registerContentObserver(Settings.Secure.getUriFor(name), false, changed)
         refresh()
-        ModelStore.small.refresh(this)
-        ModelStore.english.refresh(this)
+        if (BuildConfig.VOICE) { ModelStore.small.refresh(this); ModelStore.english.refresh(this) }
         setContent {
             HexTheme {
                 BackHandler(page == 2) { go(1) }
-                BackHandler(page == 1 && setup.ready) { go(3) }
-                val model = ModelStore.small.state.collectAsState().value
-                if (page == 3) HexSettings(setup, speech, typing, model, ::modelRowAction,
+                BackHandler(page == 1) { go(3) }
+                if (page == 3) HexSettings(setup, speech, typing,
                     phase, transcript, notice, ::dictate, { capture.cancel(sound = true) }, { transcript = "" }, { go(it) },
                     { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
                     startPage = startPage)
-                else SetupScreen(page, setup, ::go, ::askForMic,
+                else SetupScreen(page, setup, ::go,
                     enable = { enabling = true; startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) },
-                    choose = { imm.showInputMethodPicker() }, model = model, download = ::downloadModel, rowAction = ::modelRowAction,
+                    choose = { imm.showInputMethodPicker() },
                     language = remember(LocalConfiguration.current) { speech.phoneLanguage })
             }
         }
@@ -142,13 +136,6 @@ class MainActivity : ComponentActivity() {
             SpeechPhase.Opening, SpeechPhase.Listening -> capture.finish()
             SpeechPhase.Transcribing -> Unit
         }
-    }
-    /** The speech model's download, from setup's first tap: it waits for Wi-Fi on mobile data (ModelStore). */
-    private fun downloadModel() = ModelStore.small.download(this)
-    /** The speech model row's action: Download or Try again, or, while it waits for Wi-Fi, the download on mobile data. */
-    private fun modelRowAction() {
-        if (ModelStore.small.state.value == ModelStore.State.WaitingForWifi) ModelStore.small.useMobileData(this)
-        else ModelStore.small.download(this)
     }
     private fun go(target: Int) {
         val next = target.coerceIn(1, 3)
@@ -166,6 +153,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun askForMic() {
+        if (!BuildConfig.VOICE) return
         if (setup.micNeedsSettings) startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + packageName)))
         else {
             prefs.edit().putBoolean("asked", true).apply()
@@ -173,9 +161,9 @@ class MainActivity : ComponentActivity() {
         }
     }
     override fun onResume() {
-        super.onResume(); refresh(); Updates.appOpened(this)
+        super.onResume(); refresh()
         // Labs › Pick the English model for this phone acts here, on a Hex screen, never from the keyboard.
-        ModelChoiceStore(this).opened()
+        if (BuildConfig.VOICE) ModelChoiceStore(this).opened()
     }
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
@@ -205,8 +193,7 @@ internal fun HexTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, ask: () -> Unit, enable: () -> Unit, choose: () -> Unit,
-                        model: ModelStore.State, download: () -> Unit, rowAction: () -> Unit,
+private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, enable: () -> Unit, choose: () -> Unit,
                         language: PhoneLanguage) {
     val colors = MaterialTheme.colorScheme
     var text by remember(page) { mutableStateOf("") }
@@ -224,7 +211,7 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, ask: () -> U
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
-                    if (page == 2) Practice(text, { text = it }, setup, choose, model)
+                    if (page == 2) Practice(text, { text = it }, setup, choose)
                     else {
                         // Moves on by itself once the last step is done here, as iPhone Hex's setup does
                         // (not when Back returns to a page that was already done).
@@ -236,26 +223,24 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, ask: () -> U
                         Spacer(Modifier.height(20.dp))
                         OnDevice()
                         Spacer(Modifier.height(14.dp))
-                        Heading(stringResource(R.string.setup_welcome_title))
+                        Heading("Type on your terms.")
+                        Detail(if (BuildConfig.VOICE) "Start with the keyboard. Voice is optional and runs on this device. Enable it later by tapping Dictate."
+                            else "This edition has no microphone or internet permission.")
                         Spacer(Modifier.height(24.dp))
                         Column(Modifier.fillMaxWidth().background(colors.surfaceVariant, RoundedCornerShape(16.dp))
                             .padding(horizontal = 16.dp)) {
-                            SetupRow(stringResource(R.string.setup_microphone), stringResource(
-                                if (setup.micNeedsSettings) R.string.setup_microphone_blocked else R.string.setup_microphone_note), setup.mic)
-                            HorizontalDivider(color = colors.outline)
                             SetupRow(stringResource(R.string.setup_keyboard), stringResource(when {
                                 setup.chosen -> R.string.setup_keyboard_chosen
                                 setup.enabled -> R.string.setup_keyboard_enabled
                                 else -> R.string.setup_keyboard_off
                             }), setup.chosen)
                             HorizontalDivider(color = colors.outline)
-                            ModelRow(model, rowAction)
-                            HorizontalDivider(color = colors.outline)
-                            SetupRow(stringResource(R.string.setup_language), languageNote(language), false)
+                            SetupRow("Private by design", "No internet permission or account", true)
+                            if (BuildConfig.VOICE) SetupRow(stringResource(R.string.setup_language), languageNote(language), false)
                         }
                         // Said before Android's own warning, which every keyboard gets, so it isn't a surprise.
                         if (setup.next == Next.Keyboard) Detail(stringResource(R.string.setup_keyboard_warning))
-                        Spacer(Modifier.height(16.dp))
+                        TextButton(onClick = { go(3) }) { Text("Explore settings first") }
                     }
                 }
                 if (page == 2 && text.isBlank()) {
@@ -267,10 +252,7 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, ask: () -> U
                     Button(onClick = {
                         if (page == 2) { keyboard?.hide(); go(3) }
                         else {
-                            // The first tap starts the speech model's download, as Get started did.
-                            download()
                             when (next) {
-                                Next.Microphone, Next.MicrophoneSettings -> ask()
                                 Next.Keyboard -> enable()
                                 Next.Choose -> choose()
                                 Next.Try -> go(2)
@@ -286,19 +268,17 @@ private fun SetupScreen(page: Int, setup: Setup, go: (Int) -> Unit, ask: () -> U
     }
 }
 
-/** The try page: a field with Hex's keyboard up. A first dictation is confirmed, and when the smaller built-in model
- * wrote it (the download still running), that is said too, so its result isn't taken for Hex's own. */
 @Composable
-private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choose: () -> Unit, model: ModelStore.State) {
+private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choose: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     Spacer(Modifier.height(16.dp))
-    Heading(stringResource(R.string.setup_try_title))
-    Detail(stringResource(R.string.setup_try_detail))
+    Heading("Try your keyboard")
+    Detail("Open the Hex menu for profiles, layers, editing tools and shortcuts.")
     Spacer(Modifier.height(20.dp))
     val focus = remember { FocusRequester() }
     OutlinedTextField(value = text, onValueChange = change,
         modifier = Modifier.fillMaxWidth().focusRequester(focus),
-        placeholder = { Text(stringResource(R.string.setup_try_hint)) }, minLines = 2, maxLines = 4,
+        placeholder = { Text("Type here") }, minLines = 2, maxLines = 4,
         shape = RoundedCornerShape(12.dp), keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.None))
     val windowFocused = LocalWindowInfo.current.isWindowFocused
@@ -306,33 +286,6 @@ private fun Practice(text: String, change: (String) -> Unit, setup: Setup, choos
         if (windowFocused) { focus.requestFocus(); keyboard?.show() }
     }
     if (!setup.chosen) TextButton(onClick = choose) { Text(stringResource(R.string.setup_choose_hex)) }
-    // The keyboard and this page share Hex's process: a dictation the keyboard put in since the page opened.
-    val before = remember { lastDictation.value }
-    val last by lastDictation.collectAsState()
-    // Null until a dictation went in; then whether the smaller built-in model wrote it. The model is loaded for the
-    // decode itself, so the download's state as the text goes in is the model that wrote it.
-    var builtIn by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(last) {
-        val dictation = last
-        if (dictation != null && dictation !== before && dictation.place == DictationPlace.Keyboard && dictation.insertedMs != null)
-            builtIn = model != ModelStore.State.Ready
-    }
-    val note = when {
-        builtIn == true -> when (model) {
-            is ModelStore.State.Loading -> stringResource(R.string.setup_try_built_in_loading, model.percent)
-            ModelStore.State.Ready -> stringResource(R.string.setup_try_built_in_ready)
-            else -> stringResource(R.string.setup_try_built_in)
-        }
-        builtIn == false -> null
-        model is ModelStore.State.Loading -> stringResource(R.string.setup_try_model_loading, model.percent)
-        model is ModelStore.State.Retry || model == ModelStore.State.WaitingForWifi -> modelStatus(model)
-        else -> null
-    }
-    if (builtIn != null) {
-        Spacer(Modifier.height(16.dp))
-        Text(stringResource(R.string.setup_try_done), style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-    }
-    if (note != null) Detail(note)
 }
 
 @Composable private fun Heading(text: String) = Text(text, fontSize = 34.sp, lineHeight = 39.sp,
@@ -381,37 +334,22 @@ private fun SetupRow(title: String, note: String, ready: Boolean) {
     }
 }
 
-/** The speech model's state in a few words, the same in setup and in Dictation. */
-@Composable internal fun modelStatus(state: ModelStore.State) = when (state) {
-    ModelStore.State.Ready -> stringResource(R.string.model_ready)
-    ModelStore.State.Available -> stringResource(R.string.model_available)
-    is ModelStore.State.Retry -> stringResource(when (state.problem) {
-        ModelStore.Problem.Connection -> R.string.model_no_connection
-        ModelStore.Problem.Space -> R.string.model_no_space
-        ModelStore.Problem.Server -> R.string.model_stopped
-    })
-    is ModelStore.State.Loading -> stringResource(R.string.model_loading, state.percent)
-    ModelStore.State.WaitingForWifi -> stringResource(R.string.model_waiting_wifi)
-}
-internal fun modelAction(state: ModelStore.State) = when (state) {
-    ModelStore.State.Available -> R.string.model_download
-    is ModelStore.State.Retry -> R.string.model_try_again
-    ModelStore.State.WaitingForWifi -> R.string.model_use_mobile_data
-    else -> null
-}
+/** Only the keyboard can open this permission prompt. Granting access never starts recording. */
+class VoicePermissionActivity : ComponentActivity() {
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { finish() }
 
-@Composable private fun ModelRow(state: ModelStore.State, download: () -> Unit) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 54.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.model_title), fontWeight = FontWeight.Medium)
-                Text(if (state == ModelStore.State.Available) stringResource(R.string.setup_model_size) else modelStatus(state),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-            }
-            // Setup's first tap starts the download; the row keeps Try again and, waiting for Wi-Fi, Use mobile data.
-            if (state != ModelStore.State.Available) modelAction(state)?.let { TextButton(onClick = download) { Text(stringResource(it)) } }
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) return
+        val settings = getSharedPreferences("setup", MODE_PRIVATE)
+        if (!BuildConfig.VOICE || checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            finish()
+        } else if (settings.getBoolean("asked", false) && !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+            finish()
+        } else {
+            settings.edit().putBoolean("asked", true).apply()
+            permission.launch(Manifest.permission.RECORD_AUDIO)
         }
-        if (state is ModelStore.State.Loading) LinearProgressIndicator(progress = { state.percent / 100f },
-            modifier = Modifier.fillMaxWidth(), trackColor = MaterialTheme.colorScheme.outline)
     }
 }

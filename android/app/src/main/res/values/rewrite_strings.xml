@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="rewrite_intro">Try an offline rewrite or translation. Check the draft for changes in meaning. Hex does not save this text or replace text in another app from here.</string>
+    <string name="rewrite_import">Import model</string>
+    <string name="rewrite_remove">Remove model</string>
+    <string name="rewrite_pack_info">Model details</string>
+    <string name="rewrite_pack_working">Checking the model file…</string>
+    <string name="rewrite_imported">Verified model installed.</string>
+    <string name="rewrite_import_failed">Could not import the model. Check the file and available storage.</string>
+    <string name="rewrite_remove_failed">Could not remove the model.</string>
+    <string name="rewrite_pack_about">Qwen2.5 0.5B Instruct · Apache 2.0 · 491 MB. Download the file separately, then import it. Requires a phone with about 6 GB of RAM and enough free memory.</string>
+    <string name="rewrite_pack_hash">SHA-256: %1$s</string>
+    <string name="rewrite_source">Text to try</string>
+    <string name="rewrite_length">%1$d of %2$d</string>
+    <string name="rewrite_shorter">Shorter</string>
+    <string name="rewrite_clearer">Clearer</string>
+    <string name="rewrite_formal">More formal</string>
+    <string name="rewrite_en_es">English → Spanish</string>
+    <string name="rewrite_es_en">Spanish → English</string>
+    <string name="rewrite_en_fr">English → French</string>
+    <string name="rewrite_fr_en">French → English</string>
+    <string name="rewrite_try">Try</string>
+    <string name="rewrite_working">Working…</string>
+    <string name="rewrite_try_failed">No draft. Try a shorter passage or free up memory.</string>
+    <string name="rewrite_review_warning">Review possible changes:</string>
+    <string name="rewrite_check_numbers">Numbers, prices or dates</string>
+    <string name="rewrite_check_links">Links or email addresses</string>
+    <string name="rewrite_check_names">Possible names</string>
+    <string name="rewrite_check_negation">Negation</string>
+    <string name="rewrite_original">Original</string>
+    <string name="rewrite_draft">Draft</string>
+</resources>

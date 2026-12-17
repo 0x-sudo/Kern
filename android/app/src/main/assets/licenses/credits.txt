@@ -83,3 +83,10 @@ probabilities into HXTM v3. The capitalization list is the share of
 each word the Brazilian counts write with a capital first letter. The validity list holds Brazil's
 spellings outside the model and Portugal's own spellings from the Portuguese counts, each word's
 count quantized to a cost. Hex's own chat words (such as vc, pra and tá) were written for Hex.
+
+
+Private Android edition
+Polish suggestions: see polish-typing.txt. The data uses ParlaMint and PoliMorf.
+Local rewriting: llama.cpp and ggml, see llama.cpp.txt. Qwen2.5-0.5B-Instruct is a separate optional import, Apache 2.0.
+Image and pen input: Tesseract, Leptonica and the English tessdata_fast model.
+See the accompanying vision notices and licenses.

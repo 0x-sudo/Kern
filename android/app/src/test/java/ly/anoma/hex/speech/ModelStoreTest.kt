@@ -1,53 +1,74 @@
 package ly.anoma.hex.speech
 
-import java.io.File
-import java.io.FileOutputStream
-import kotlin.io.path.createTempDirectory
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertThrows
-import org.junit.Assert.assertTrue
+import ly.anoma.hex.speech.ModelStore.Problem
+import ly.anoma.hex.speech.ModelStore.State
+import org.junit.Assert.*
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
-/** Delete download while a transfer runs: a download asked for at once starts, and the stopped transfer, still unwinding,
- * never touches the new one's part file or state. No network: the transfers are their start, file access and end. */
 class ModelStoreTest {
-    private val store = ModelStore.english
-    private fun part(dir: File) = File(dir, store.fileName.substringBeforeLast('.') + ".part")
+    @get:Rule val files = TemporaryFolder()
+    private val good = "GGUFtrusted".encodeToByteArray()
+    private val store = ModelStore("test", good.size.toLong(),
+        "7bcec9a7cf8a8556de07619e6c365766a457120a54cf0b6939dc7ae6ce843b57", "test.gguf", "GGUF")
 
-    @Test fun aDownloadAskedForRightAfterADeleteStartsAndTheStoppedOneLeavesItsFileAlone() {
-        val dir = createTempDirectory().toFile()
-        val part = part(dir)
-        val old = store.begin()
-        store.owned(old) { part.writeBytes(byteArrayOf(9, 9)) }
-        assertTrue(store.downloading)
-        store.deleteIn(dir)
-        assertFalse("a delete frees the store at once", store.downloading)
-        assertFalse(part.exists())
-        val new = store.begin()
-        store.owned(new) { part.writeBytes(byteArrayOf(1, 2, 3)) }
-        // The stopped transfer can't delete, truncate or write the new one's part file.
-        assertThrows(ModelStore.Deleted::class.java) { store.owned(old) { part.delete() } }
-        assertThrows(ModelStore.Deleted::class.java) { store.owned(old) { FileOutputStream(part, false).close() } }
-        assertEquals(3L, part.length())
-        // Its end leaves the new download's file and state alone; the new one's own end frees the store.
-        assertTrue(store.endedStopped(old, dir))
-        assertTrue(part.exists())
-        assertTrue(store.downloading)
-        assertFalse(store.endedStopped(new, dir))
-        assertFalse(store.downloading)
-        store.deleteIn(dir)
+    @Test fun checksPinnedBytesBeforeTryingTheModel() {
+        val dir = files.newFolder()
+        val wrong = listOf("RIFFtrusted" to Problem.Format, "GGUFshort" to Problem.Size,
+            "GGUFoversized" to Problem.Size, "GGUFuntrust" to Problem.Digest)
+        for ((bytes, expected) in wrong) {
+            assertEquals(expected, store.importIn(dir, { bytes.byteInputStream() }) { error("must not open native model") })
+            assertEquals(0L, store.storageBytesIn(dir))
+            assertEquals(State.Available, store.state.value)
+        }
     }
 
-    @Test fun aStoppedTransferWithNothingAfterItClearsWhatItWroteLast() {
-        val dir = createTempDirectory().toFile()
-        val part = part(dir)
-        val old = store.begin()
-        store.deleteIn(dir)
-        part.writeBytes(byteArrayOf(1)) // a last write already under way when the delete came
-        assertTrue(store.endedStopped(old, dir))
-        assertFalse(part.exists())
-        assertEquals(ModelStore.State.Available, store.state.value)
-        assertFalse(store.downloading)
+    @Test fun priorPackSurvivesFailedImportAndRemainsActiveDuringTheTestPhrase() {
+        val dir = files.newFolder()
+        assertNull(store.importIn(dir, { good.inputStream() }) {
+            assertNull(store.installedIn(dir))
+            true
+        })
+        val active = store.installedIn(dir)!!
+        assertEquals(Problem.Check, store.importIn(dir, { good.inputStream() }) { staged ->
+            assertNotEquals(active, staged)
+            assertArrayEquals(good, active.readBytes())
+            assertEquals(Problem.Busy, store.deleteIn(dir))
+            false
+        })
+        assertArrayEquals(good, active.readBytes())
+        assertEquals(good.size.toLong(), store.storageBytesIn(dir))
+        assertEquals(State.Ready, store.state.value)
+    }
+
+    @Test fun rollbackRetainsThePackAndFailedReactivationLeavesItInactive() {
+        val dir = files.newFolder()
+        assertNull(store.importIn(dir, { good.inputStream() }) { true })
+        assertNull(store.rollbackIn(dir))
+        assertEquals(State.Inactive, store.state.value)
+        assertNull(store.verifiedIn(dir))
+        assertEquals(good.size.toLong(), store.storageBytesIn(dir))
+        assertEquals(Problem.Check, store.restoreIn(dir) { false })
+        assertEquals(State.Inactive, store.state.value)
+        assertNull(store.restoreIn(dir) { true })
+        assertArrayEquals(good, store.verifiedIn(dir)!!.readBytes())
+        assertNull(store.deleteIn(dir))
+        assertEquals(State.Available, store.state.value)
+        assertEquals(0L, store.storageBytesIn(dir))
+    }
+
+    @Test fun aLegacyFileWithTheRightSizeButWrongDigestNeverReachesNativeCode() {
+        val dir = files.newFolder()
+        val active = dir.resolve(store.fileName)
+        active.writeText("GGUFuntrust")
+        assertNotNull(store.installedIn(dir))
+        assertNull(store.verifiedIn(dir))
+        assertFalse(active.exists())
+    }
+
+    @Test fun testPhraseToleratesPunctuationAndCaseButRejectsUnrelatedSpeech() {
+        assertTrue(packPhraseMatches("Ask not what your COUNTRY can do for you."))
+        assertFalse(packPhraseMatches("Ask not what your city can do for you."))
     }
 }

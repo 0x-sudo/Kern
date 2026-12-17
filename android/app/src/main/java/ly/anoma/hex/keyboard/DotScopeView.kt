@@ -9,10 +9,9 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 
 /** The recording bar's dot waveform: the latest levels, scrolling right to left. */
-internal class DotScopeView(context: Context) : View(context) {
+internal class DotScopeView(context: Context, private val ink: Int = context.getColor(R.color.ink)) : View(context) {
     private val levels = FloatArray(66)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ink = context.getColor(R.color.ink)
     private var tick = 0
     fun clear() { tick = 0; levels.fill(0f); invalidate() }
     fun push(rms: Float) {
