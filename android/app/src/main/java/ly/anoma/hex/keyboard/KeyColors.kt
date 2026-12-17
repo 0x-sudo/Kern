@@ -67,7 +67,7 @@ internal class KeyPaints(
     private val wallpaper: Int?,
     resource: (Int) -> Int,
 ) {
-    constructor(context: Context, color: KeyColor, studio: StudioStyle = StudioTheme.style(context)) : this(
+    constructor(context: Context, color: KeyColor, studio: StudioStyle = StudioTheme.forKeyboard(context)) : this(
         color, studio, context.resources.configuration.studioDark(),
         if (studio.effectivePalette == StudioPalette.Wallpaper) StudioTheme.wallpaperColor(context) else null,
         context::getColor,
@@ -160,7 +160,7 @@ internal class KeyPaints(
     val onAccent = palette?.onAccent ?: onPrimary
 
     fun studioIsCurrent(context: Context): Boolean =
-        dark == context.resources.configuration.studioDark() && studio == StudioTheme.style(context) &&
+        dark == context.resources.configuration.studioDark() && studio == StudioTheme.forKeyboard(context) &&
             (mode != StudioPalette.Wallpaper || wallpaper == StudioTheme.wallpaper.value)
 
     fun swatch(role: StudioColor): Int = when (role) {

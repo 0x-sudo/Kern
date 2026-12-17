@@ -15,11 +15,16 @@ import ly.anoma.hex.keyboard.KeyClick
 import ly.anoma.hex.keyboard.KeyVibration
 import ly.anoma.hex.keyboard.KeyboardHeight
 import ly.anoma.hex.keyboard.KeyColor
+import ly.anoma.hex.keyboard.StudioFont
 import ly.anoma.hex.keyboard.HoldSpace
 import ly.anoma.hex.speech.Spoken
 
 internal class TypingPreferences(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.getSharedPreferences("typing", Context.MODE_PRIVATE))
+    var appFont: StudioFont
+        get() = StudioFont.appChoice(prefs.getString(APP_FONT, null))
+        set(value) { prefs.edit().putString(APP_FONT, value.name).apply() }
+
     var layout: Spoken?
         get() = Spoken.matching(prefs.getString("layout", null))
         set(value) { prefs.edit().putString("layout", value?.layoutCode).apply() }
@@ -433,6 +438,7 @@ internal class TypingPreferences(private val prefs: SharedPreferences) {
         const val KEY_CLICK_PERCENT = "keyClickPercent"
         const val KEY_VIBRATION = "keyVibration"
         const val KEY_VIBRATION_PERCENT = "keyVibrationPercent"
+        const val APP_FONT = "appFont"
         const val KEY_COLORS = "keyColors"
         const val KEY_COLOR = "keyColor"
         const val HARDWARE_KEYBOARD = "hardwareKeyboard"

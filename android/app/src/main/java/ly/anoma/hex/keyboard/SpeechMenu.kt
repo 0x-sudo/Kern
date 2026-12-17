@@ -16,7 +16,7 @@ import ly.anoma.hex.label
 import ly.anoma.hex.speech.DictationLanguage
 import ly.anoma.hex.speech.SpokenCleanup
 import ly.anoma.hex.speech.Style
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKernFont
 import kotlin.math.roundToInt
 
 /** Stays inside the IME window; opening a choice never changes the active editor. */
@@ -200,7 +200,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             val ink = if (active) paints.onPrimary else paints.ink
             val fill = if (active) paints.primary else paints.key
             line.addView(TextView(context).apply {
-                text = label; textSize = 14f; useInter(550); setTextColor(ink)
+                text = label; textSize = 14f; useKernFont(550); setTextColor(ink)
                 gravity = Gravity.CENTER; minimumHeight = dp(48)
                 setPadding(dp(6), dp(6), dp(6), dp(6))
                 background = if (left) surface(fill, ink, 20, 5) else surface(fill, ink, 5, 20)
@@ -222,7 +222,7 @@ internal class SpeechMenu(context: Context, private val ime: HexKeyboard,
             setOnClickListener { click() }
         }
         fun text(s: String, weight: Int, color: Int) = TextView(context).apply {
-            text = s; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(weight); includeFontPadding = false
+            text = s; setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useKernFont(weight); includeFontPadding = false
             setTextColor(color); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }
         line.addView(text(label, 500, paints.stripInk), LinearLayout.LayoutParams(0, -2, 1f))

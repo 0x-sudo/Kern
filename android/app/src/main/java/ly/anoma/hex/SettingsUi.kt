@@ -69,7 +69,7 @@ internal fun ExpressiveSettingsTheme(content: @Composable () -> Unit) {
         inverseSurface = ink, inverseOnSurface = key, inversePrimary = modifier,
     )
     CompositionLocalProvider(LocalSettingsColors provides colors, LocalContentColor provides colors.onSurface) {
-        MaterialTheme(colorScheme = colors, typography = hexTypography, content = content)
+        MaterialTheme(colorScheme = colors, typography = kernTypography(), content = content)
     }
 }
 
@@ -82,7 +82,7 @@ internal fun Label(text: String, size: Int = 16, weight: FontWeight = FontWeight
         colors != null -> if (muted) colors.onSurfaceVariant else colors.onSurface
         else -> colorResource(if (muted) R.color.quiet else R.color.ink)
     }
-    BasicText(text, mod, style = TextStyle(fontFamily = inter, fontWeight = weight, fontSize = size.sp,
+    BasicText(text, mod, style = TextStyle(fontFamily = appFontFamily, fontWeight = weight, fontSize = size.sp,
         lineHeight = (size + 5).sp, color = color), maxLines = lines, overflow = TextOverflow.Ellipsis)
 }
 
@@ -208,7 +208,7 @@ internal fun PracticeCard(practice: String, mod: Modifier = Modifier, change: (S
     Card(mod) {
         BasicTextField(value = practice, onValueChange = change, maxLines = 4,
             modifier = Modifier.fillMaxWidth().padding(16.dp),
-            textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 16.sp),
+            textStyle = TextStyle(color = ink, fontFamily = appFontFamily, fontSize = 16.sp),
             cursorBrush = SolidColor(ink), decorationBox = { field ->
                 Box { if (practice.isEmpty()) Label(stringResource(R.string.settings_test_keyboard), muted = true); field() }
             })

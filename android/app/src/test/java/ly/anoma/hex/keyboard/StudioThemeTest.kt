@@ -7,6 +7,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class StudioThemeTest {
+    @Test fun `font defaults follow the app unless a profile explicitly overrides them`() {
+        for (saved in listOf(null, "unknown", "Default")) {
+            assertEquals(StudioFont.GoogleSansFlex, StudioFont.appChoice(saved))
+        }
+        for (font in StudioFont.appFonts) {
+            assertEquals(font, StudioFont.appChoice(font.name))
+            assertEquals(font, StudioStyle(enabled = true).withAppFont(font).font)
+            val explicit = StudioStyle(enabled = true, font = StudioFont.Inter)
+            assertEquals(StudioFont.Inter, explicit.withAppFont(font).font)
+            assertEquals(font, explicit.copy(enabled = false).withAppFont(font).font)
+        }
+    }
+
     @Test fun `hex colors are validated and normalized as opaque`() {
         val color = parseStudioColor(" #3c5274 ")
         assertEquals(0xFF3C5274.toInt(), color)

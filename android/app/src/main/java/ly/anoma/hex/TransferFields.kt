@@ -70,6 +70,7 @@ internal val transferFields = buildList<TransferField> {
     typing("letterSymbols", "Symbols on letter keys", true)
     typing("localCurrency", "Local currency", true)
     typing("hexKeyLeft", "Microphone on the left", true)
+    typing("appFont", "App and keyboard font", true, oneOf(StudioFont.appFonts.map { it.name }))
     typing("voiceButton", "Show microphone key", true)
     typing("keyboardTools", "Keyboard tools", true)
     typing("calculatorHints", "Calculator suggestions", true)

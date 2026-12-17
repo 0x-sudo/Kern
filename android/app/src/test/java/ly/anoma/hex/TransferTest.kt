@@ -39,7 +39,7 @@ class TransferTest {
 
     @Test fun schemaRejectsUnknownFieldsAndUnsafePackValues() {
         val pack = TransferFile(TransferKind.Pack, mapOf("typing/layout" to "en", "typing/keyColor" to "forest",
-            "typing/voiceButton" to false))
+            "typing/voiceButton" to false, "typing/appFont" to "GoogleSansFlex"))
         assertEquals(pack, TransferCodec.unpack(TransferCodec.pack(pack)))
         listOf(
             "speech/signatureText" to "Private",
@@ -50,6 +50,7 @@ class TransferTest {
             "typing/holdDelayCustom" to Int.MAX_VALUE,
             "typing/numberRow" to "true",
             "typing/voiceButton" to 1,
+            "typing/appFont" to "../font.ttf",
         ).forEach { entry ->
             rejected(TransferProblem.Format) { TransferCodec.pack(pack.copy(values = mapOf(entry))) }
         }

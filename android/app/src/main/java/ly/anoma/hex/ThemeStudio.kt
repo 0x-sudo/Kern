@@ -31,7 +31,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,7 +60,8 @@ internal fun ThemeStudio() {
 
     var lighting by rememberSaveable { mutableStateOf(StudioLighting.Phone) }
     var state by rememberSaveable { mutableStateOf(StudioPreview.Keys) }
-    val previewStyle = style.copy(enabled = true)
+    var appFont by remember(typing) { mutableStateOf(typing.appFont) }
+    val previewStyle = style.copy(enabled = true).withAppFont(appFont)
     val light = remember(context, configuration) {
         context.createConfigurationContext(Configuration(configuration).apply {
             uiMode = (uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or Configuration.UI_MODE_NIGHT_NO
@@ -86,6 +86,10 @@ internal fun ThemeStudio() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        StudioChoices("App and keyboard font", appFont, StudioFont.appFonts, { it.label }) {
+            typing.appFont = it
+            appFont = it
+        }
         StudioChoices("Edit profile", profile, TypingProfile.entries.map { it.name }, { it }) { profileOverride = it }
         Card {
             Toggle("Use this theme for $profile", if (style.enabled) "Changes apply as you edit." else "Preview only. Turn on to apply changes.", style.enabled) {
@@ -132,7 +136,7 @@ internal fun ThemeStudio() {
         if (style.shape == StudioShape.Rounded)
             StudioSlider("Corner radius", style.radius, 0..24, unit = " dp", update = { style = style.copy(radius = it) }, finish = { save(style) })
         StudioSlider("Key border", style.border, 0..3, unit = " dp", update = { style = style.copy(border = it) }, finish = { save(style) })
-        StudioChoices("Font", style.font, StudioFont.entries, { it.name }) { save(style.copy(font = it)) }
+        StudioChoices("Keyboard font for $profile", style.font, StudioFont.entries, { it.label }) { save(style.copy(font = it)) }
         StudioChoices("Label weight", style.weight, listOf(0, 400, 500, 600, 700), {
             when (it) { 0 -> "Default"; 400 -> "Regular"; 500 -> "Medium"; 600 -> "Semibold"; else -> "Bold" }
         }) { save(style.copy(weight = it)) }
@@ -403,12 +407,7 @@ private fun StudioPreviewKey(
 
 @Composable
 private fun StudioPreviewText(label: String, ink: Int, style: StudioStyle, size: Int, defaultWeight: Int, isHint: Boolean = false) {
-    val font = when (style.font) {
-        StudioFont.Inter -> inter
-        StudioFont.System -> FontFamily.SansSerif
-        StudioFont.Monospace -> FontFamily.Monospace
-        StudioFont.Serif -> FontFamily.Serif
-    }
+    val font = style.font.family()
     val weight = if (isHint || style.weight == 0) defaultWeight else style.weight
     Text(label, color = Color(ink), maxLines = 1, overflow = TextOverflow.Clip,
         style = TextStyle(fontFamily = font, fontWeight = FontWeight(weight), fontSize = size.sp, lineHeight = 1.em))

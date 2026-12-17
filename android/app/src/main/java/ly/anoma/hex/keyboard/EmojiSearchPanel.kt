@@ -18,7 +18,7 @@ import java.io.IOException
 import java.util.concurrent.Executor
 import ly.anoma.hex.R
 import ly.anoma.hex.typing.EmojiSearch
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKernFont
 import kotlin.math.roundToInt
 
 /** Labs › Keyboard › Emoji search's query while its field is open: the keys type here ([KeyboardEngine.emojiQuery]),
@@ -98,17 +98,17 @@ internal class EmojiSearchView(context: Context, ink: Int, quiet: Int, fill: Int
         isHorizontalScrollBarEnabled = false; overScrollMode = OVER_SCROLL_NEVER; addView(results)
     }
     private val empty = TextView(context).apply {
-        text = context.getString(R.string.emoji_search_none); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(450)
+        text = context.getString(R.string.emoji_search_none); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useKernFont(450)
         setTextColor(quiet); gravity = Gravity.CENTER; visibility = GONE
     }
     private val query = TextView(context).apply {
-        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f); useInter(450); setTextColor(ink); isSingleLine = true; includeFontPadding = false
+        setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f); useKernFont(450); setTextColor(ink); isSingleLine = true; includeFontPadding = false
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     // The hint after the caret while nothing is typed, as a field's; not the query's own hint, which would keep the
     // query as wide as the hint and the caret away from the text.
     private val hint = TextView(context).apply {
-        text = context.getString(R.string.emoji_search_hint); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f); useInter(450)
+        text = context.getString(R.string.emoji_search_hint); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 16f); useKernFont(450)
         setTextColor(quiet); isSingleLine = true; includeFontPadding = false; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
     }
     private val caret = View(context).apply { setBackgroundColor(ink) }
@@ -188,7 +188,7 @@ internal class EmojiSearchBar(context: Context, quiet: Int, fill: Int, open: () 
             addView(ImageView(context).apply { setImageResource(R.drawable.ic_action_search); imageTintList = ColorStateList.valueOf(quiet) },
                 LinearLayout.LayoutParams(dp(20f), dp(20f)))
             addView(TextView(context).apply {
-                text = context.getString(R.string.emoji_search_hint); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useInter(450)
+                text = context.getString(R.string.emoji_search_hint); setTextSize(TypedValue.COMPLEX_UNIT_DIP, 15f); useKernFont(450)
                 setTextColor(quiet); includeFontPadding = false
             }, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(8f) })
         }

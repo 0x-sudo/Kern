@@ -38,7 +38,7 @@ import ly.anoma.hex.typing.KeyPoint
 import ly.anoma.hex.typing.KeyRect
 import ly.anoma.hex.typing.TouchPlane
 import ly.anoma.hex.typing.TypingWord
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKernFont
 import kotlin.math.roundToInt
 
 /** The keys: three rows from the page's layout, then ?123, comma, space, period and enter. Every
@@ -272,7 +272,7 @@ internal class KeyPlaneView(context: Context, private val ime: HexKeyboard, priv
         emojiKey = caps.icon(R.drawable.ic_emoji, context.getString(R.string.keyboard_emoji), if (expressive) modifier else caps.key,
             { if (current?.symbols == true) ime.engine.pad(Pad.Symbols) else host.openEmoji() })
         emojiKey.face.addView(TextView(context).apply {
-            text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useInter(500)
+            text = context.getString(R.string.keyboard_pad_label); setTextSize(android.util.TypedValue.COMPLEX_UNIT_DIP, 13f); useKernFont(500)
             isDuplicateParentStateEnabled = expressive
             if (expressive) setTextColor(caps.inkStates(caps.paints.modifierInk)) else setTextColor(ink)
             gravity = Gravity.CENTER; includeFontPadding = false; setLineSpacing(0f, 0.9f); visibility = GONE

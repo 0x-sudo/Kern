@@ -187,7 +187,7 @@ internal fun HexTheme(content: @Composable () -> Unit) {
     val ink = colorResource(R.color.ink)
     val page = colorResource(R.color.page)
     val scheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
-    MaterialTheme(typography = hexTypography, colorScheme = scheme.copy(primary = ink, onPrimary = page, surface = page,
+    MaterialTheme(typography = kernTypography(), colorScheme = scheme.copy(primary = ink, onPrimary = page, surface = page,
         background = page, onSurface = ink, onBackground = ink, onSurfaceVariant = colorResource(R.color.quiet),
         surfaceVariant = colorResource(R.color.sheet), outline = colorResource(R.color.rule)), content = content)
 }

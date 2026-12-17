@@ -13,7 +13,7 @@ import android.widget.TextView
 import androidx.core.view.ViewCompat
 import ly.anoma.hex.Profiles
 import ly.anoma.hex.R
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKernFont
 import kotlin.math.roundToInt
 
 /** The Hex menu's Clipboard page (Labs › Keyboard › Clipboard history): a line saying what a tap and a hold do, with
@@ -170,7 +170,7 @@ internal class ClipboardPage(private val context: Context, private val body: Lin
     }
 
     private fun text(value: String, size: Float, weight: Int, color: Int) = TextView(context).apply {
-        text = value; setTextSize(TypedValue.COMPLEX_UNIT_DIP, size); useInter(weight); includeFontPadding = false
+        text = value; setTextSize(TypedValue.COMPLEX_UNIT_DIP, size); useKernFont(weight); includeFontPadding = false
         setTextColor(color(color))
     }
 }

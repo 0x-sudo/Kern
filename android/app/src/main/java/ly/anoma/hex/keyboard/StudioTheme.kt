@@ -3,14 +3,14 @@ package ly.anoma.hex.keyboard
 import android.app.WallpaperManager
 import android.content.Context
 import android.content.res.Configuration
-import android.graphics.Typeface
 import android.os.Handler
 import android.os.Looper
 import android.widget.TextView
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import ly.anoma.hex.Profiles
-import ly.anoma.hex.useInter
+import ly.anoma.hex.useKernFont
+import ly.anoma.hex.typing.TypingPreferences
 import org.json.JSONObject
 import kotlin.math.pow
 import kotlin.math.roundToInt
@@ -21,7 +21,15 @@ internal enum class StudioPalette(val label: String) {
     Wallpaper("Wallpaper"), Oled("OLED"), Custom("Custom"), Contrast("High contrast")
 }
 internal enum class StudioShape { Grouped, Rounded, Square, Pill }
-internal enum class StudioFont { Inter, System, Monospace, Serif }
+internal enum class StudioFont(val label: String) {
+    Default("App default"), GoogleSansFlex("Google Sans Flex"), Inter("Inter"), System("System"),
+    Monospace("Monospace"), Serif("Serif");
+
+    companion object {
+        val appFonts = entries.filter { it != Default }
+        fun appChoice(name: String?) = appFonts.firstOrNull { it.name == name } ?: GoogleSansFlex
+    }
+}
 internal enum class StudioColor(val label: String) {
     Background("Keyboard background"), Key("Key fill"), Modifier("Modifier fill"), Pressed("Pressed fill"),
     Ink("Key labels"), Hint("Hints"), Border("Key border"), Strip("Suggestion strip"),
@@ -35,7 +43,7 @@ internal data class StudioStyle(
     val shape: StudioShape = StudioShape.Grouped,
     val radius: Int = 7,
     val border: Int = 0,
-    val font: StudioFont = StudioFont.Inter,
+    val font: StudioFont = StudioFont.Default,
     val labelPercent: Int = 100,
     val weight: Int = 0,
     val hints: Boolean = true,
@@ -49,6 +57,9 @@ internal data class StudioStyle(
 ) {
     val effectiveShape: StudioShape get() = if (enabled) shape else StudioShape.Grouped
     val effectivePalette: StudioPalette get() = if (enabled) palette else StudioPalette.System
+
+    fun withAppFont(appFont: StudioFont) =
+        if ((enabled && font != StudioFont.Default) || font == appFont) this else copy(font = appFont)
 
     fun radius(default: Float) = when (effectiveShape) {
         StudioShape.Grouped -> default
@@ -64,9 +75,7 @@ internal data class StudioStyle(
             weight == 0 -> defaultWeight
             else -> weight
         }
-        val chosenFont = if (enabled) font else StudioFont.Inter
-        if (chosenFont == StudioFont.Inter) view.useInter(chosenWeight)
-        else view.typeface = StudioTypefaces.getValue(chosenFont to chosenWeight)
+        view.useKernFont(chosenWeight, font)
     }
 
     fun applyAccessPreset() = copy(
@@ -100,7 +109,7 @@ internal data class StudioStyle(
                 shape = StudioShape.entries.firstOrNull { it.name == data.optString("shape") } ?: StudioShape.Grouped,
                 radius = data.optInt("radius", 7).coerceIn(0, 24),
                 border = data.optInt("border").coerceIn(0, 3),
-                font = StudioFont.entries.firstOrNull { it.name == data.optString("font") } ?: StudioFont.Inter,
+                font = StudioFont.entries.firstOrNull { it.name == data.optString("font") } ?: StudioFont.Default,
                 labelPercent = data.optInt("labelPercent", 100).coerceIn(80, 130),
                 weight = data.optInt("weight").takeIf { it in setOf(400, 500, 600, 700) } ?: 0,
                 hints = data.optBoolean("hints", true),
@@ -116,14 +125,6 @@ internal data class StudioStyle(
             )
         }
     }
-}
-
-private val StudioTypefaces by lazy {
-    val families = mapOf(StudioFont.System to Typeface.DEFAULT, StudioFont.Monospace to Typeface.MONOSPACE,
-        StudioFont.Serif to Typeface.SERIF)
-    families.flatMap { (font, family) ->
-        listOf(400, 450, 500, 550, 600, 700).map { weight -> (font to weight) to Typeface.create(family, weight, false) }
-    }.toMap()
 }
 
 internal object StudioTheme {
@@ -146,6 +147,8 @@ internal object StudioTheme {
         if (style == StudioStyle()) prefs.edit().remove(profile).apply()
         else prefs.edit().putString(profile, style.encode()).apply()
     }
+
+    fun forKeyboard(context: Context) = style(context).withAppFont(TypingPreferences(context).appFont)
 
     fun wallpaperColor(context: Context): Int? {
         watchWallpaper(context)

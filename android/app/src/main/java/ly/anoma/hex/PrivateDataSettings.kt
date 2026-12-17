@@ -333,6 +333,6 @@ private fun DataField(value: String, hint: String, change: (String) -> Unit) {
     val ink = colorResource(R.color.ink)
     BasicTextField(value, change, singleLine = true, modifier = Modifier.fillMaxWidth().padding(16.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-        textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 16.sp), cursorBrush = SolidColor(ink),
+        textStyle = TextStyle(color = ink, fontFamily = appFontFamily, fontSize = 16.sp), cursorBrush = SolidColor(ink),
         decorationBox = { field -> Box { if (value.isEmpty()) Label(hint, muted = true); field() } })
 }

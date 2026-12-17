@@ -353,7 +353,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 BasicTextField(value = vocabularyDraft, onValueChange = {
                                     vocabularyDraft = it; speech.vocabularyTerms = it.split('\n'); words.edited()
                                 }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 14.dp),
-                                    textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 16.sp),
+                                    textStyle = TextStyle(color = ink, fontFamily = appFontFamily, fontSize = 16.sp),
                                     cursorBrush = SolidColor(ink), decorationBox = { field ->
                                         Box { if (vocabularyDraft.isEmpty()) Label(stringResource(R.string.dictation_vocabulary_hint), muted = true); field() }
                                     })
@@ -495,7 +495,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                             // An invalid draft never replaces the saved line.
                                             if (Signature.textProblem(it) == null) speech.signatureText = it.trim()
                                         }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                                            textStyle = TextStyle(color = ink, fontFamily = inter, fontSize = 16.sp),
+                                            textStyle = TextStyle(color = ink, fontFamily = appFontFamily, fontSize = 16.sp),
                                             cursorBrush = SolidColor(ink), decorationBox = { field ->
                                                 Box { if (signatureDraft.isEmpty()) Label(Signature.DEFAULT_TEXT, muted = true); field() }
                                             })
