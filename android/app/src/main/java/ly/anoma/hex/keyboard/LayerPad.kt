@@ -120,9 +120,16 @@ internal class LayerPad(context: Context, private val ime: HexKeyboard, close: (
     private fun applyKey(key: LayerKey) {
         connected { connection ->
             when (key) {
-                is LayerKey.Text -> {
-                    if (connection.commitText(key.value, 1) && key.paired) {
-                        ime.sendDownUpKeyEvents(KeyEvent.KEYCODE_DPAD_LEFT)
+                is LayerKey.Text -> if (!key.paired) connection.commitText(key.value, 1) else {
+                    // A separate arrow key can reach Compose before it applies the pair.
+                    val start = minOf(ime.engine.selectionStart, ime.engine.selectionEnd)
+                    connection.beginBatchEdit()
+                    try {
+                        if (connection.commitText(key.value, 1) && start >= 0) {
+                            connection.setSelection(start + 1, start + 1)
+                        }
+                    } finally {
+                        connection.endBatchEdit()
                     }
                 }
                 Command.Word, Command.Identifier -> select(connection, identifier = key == Command.Identifier)
