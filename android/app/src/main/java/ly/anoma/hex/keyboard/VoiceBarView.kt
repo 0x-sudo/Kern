@@ -125,8 +125,8 @@ internal class VoiceBarView(context: Context, private val tap: () -> Unit, priva
         doneFace.background = if (idle && grouped) idleFace else finishFace
         check.imageTintList = if (idle && grouped) idleInk else finishInk
         check.setImageResource(when {
-            idle && grouped -> R.drawable.ic_mic
-            idle && collapsed || processing -> R.drawable.kern_mark
+            idle -> R.drawable.ic_mic
+            processing -> R.drawable.kern_mark
             else -> R.drawable.ic_check
         })
         doneKey.contentDescription = context.getString(when {

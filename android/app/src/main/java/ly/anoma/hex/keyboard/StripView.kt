@@ -660,7 +660,7 @@ internal class StripView(context: Context, private val ime: HexKeyboard, private
         if (idle != wasIdle) showIdle(idle)
         spinner.visibility = if (processing && !paints.reducedMotion) VISIBLE else GONE
         mark.visibility = if (idle || (processing && paints.reducedMotion)) VISIBLE else GONE
-        mark.setImageResource(if (idle && grouped) R.drawable.ic_mic else R.drawable.kern_mark)
+        mark.setImageResource(if (idle) R.drawable.ic_mic else R.drawable.kern_mark)
         mark.imageTintList = when {
             !grouped -> ColorStateList.valueOf(ink)
             idle -> micInk

@@ -312,7 +312,7 @@ private fun StudioKeyboardPreview(paints: KeyPaints, state: StudioPreview, voice
                     Box(Modifier.size(28.dp), contentAlignment = Alignment.Center) {
                         if (paints.grouped) Icon(painterResource(R.drawable.toolbar_mic_face), null,
                             Modifier.fillMaxSize(), tint = Color(paints.accent))
-                        Icon(painterResource(if (paints.grouped) R.drawable.ic_mic else R.drawable.kern_mark), null,
+                        Icon(painterResource(R.drawable.ic_mic), null,
                             Modifier.size(16.dp), tint = Color(if (paints.grouped) paints.onAccent else paints.stripInk))
                     }
                 }
