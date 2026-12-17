@@ -149,10 +149,21 @@ internal object TextToolNumbers {
         unit("volume", "4.92892159375", "US tsp", "us tsp", "tsp")
         unit("volume", "14.78676478125", "US tbsp", "us tbsp", "tbsp")
         unit("volume", "29.5735295625", "US fl oz", "us fl oz", "fl oz")
-        unit("volume", "236.5882365", "US cup", "us cup", "cup", "cups")
-        unit("volume", "473.176473", "US pt", "us pt", "pt", "pint", "pints")
-        unit("volume", "946.352946", "US qt", "us qt", "qt", "quart", "quarts")
-        unit("volume", "3785.411784", "US gal", "us gal", "gal", "gallon", "gallons")
+        unit("volume", "236.5882365", "US cup", "us cup", "cup", "cups", "US cups")
+        unit("volume", "473.176473", "US pt", "us pt", "pt", "pint", "pints", "US pint", "US pints")
+        unit("volume", "946.352946", "US qt", "us qt", "qt", "quart", "quarts", "US quart", "US quarts")
+        unit("volume", "3785.411784", "US gal", "us gal", "gal", "gallon", "gallons", "US gallon", "US gallons")
+        unit("volume", "5", "Metric tsp", "Australian tsp")
+        unit("volume", "15", "Metric tbsp")
+        unit("volume", "20", "Australian tbsp")
+        unit("volume", "250", "Metric cup", "Metric cups", "Australian cup", "Australian cups")
+        unit("volume", "5.91938802083333", "Imperial tsp")
+        unit("volume", "17.7581640625", "Imperial tbsp")
+        unit("volume", "28.4130625", "Imperial fl oz")
+        unit("volume", "284.130625", "Imperial cup", "Imperial cups")
+        unit("volume", "568.26125", "Imperial pt", "Imperial pint", "Imperial pints")
+        unit("volume", "1136.5225", "Imperial qt", "Imperial quart", "Imperial quarts")
+        unit("volume", "4546.09", "Imperial gal", "Imperial gallon", "Imperial gallons")
         unit("duration", "0.001", "ms")
         unit("duration", "1", "s", "sec", "second", "seconds")
         unit("duration", "60", "min", "minute", "minutes")
@@ -212,6 +223,39 @@ internal object TextToolNumbers {
     private val timeConversion = Regex(
         """(?:(\d{4}-\d{2}-\d{2})[T ])?(\d{2}:\d{2}(?::\d{2})?)\s+(\S+)\s+(?:in|to|→)\s+(\S+)""",
     )
+
+    private val regional = Regex("""tsp|tbsp|cups?|fl oz|pt|pints?|qt|quarts?|gal|gallons?""")
+    private val clockRegion = Regex("""\bIST\b""")
+
+    fun regions(input: String): Map<String, String> {
+        if (timeConversion.matches(input) && clockRegion.containsMatchIn(input)) {
+            return mapOf("India" to "+05:30", "Ireland" to "Europe/Dublin", "Israel" to "Asia/Jerusalem")
+                .mapValues { (_, zone) -> clockRegion.replace(input, zone) }
+        }
+        val units = conversion.matchEntire(input)?.groupValues ?: return emptyMap()
+        val ambiguous = listOf(units[2].trim(), units[3].trim()).filter(regional::matches)
+        if (ambiguous.isEmpty()) return emptyMap()
+        val systems = mutableListOf("US", "Imperial")
+        if (ambiguous.all { it in listOf("tsp", "tbsp", "cup", "cups") }) systems += listOf("Metric", "Australian")
+        return systems.associateWith { system ->
+            fun qualify(unit: String) = if (unit.trim() in ambiguous) "$system ${unit.trim()}" else unit.trim()
+            "${units[1]} ${qualify(units[2])} in ${qualify(units[3])}"
+        }
+    }
+
+    fun result(input: String) = convertTime(input) ?: convertUnits(input) ?: calculate(input)
+
+    fun hint(line: String): String? {
+        if (line.length !in 3..256 || line.none(Char::isDigit)) return null
+        val input = line.trim()
+        if (input.none { it in "+−×÷*^%" } && !input.contains(" in ") && !input.contains(" to ") &&
+            !input.contains(" of ") && !input.contains('→') && !input.contains(" - ") && !input.contains(" / ")) return null
+        if (regions(input).isNotEmpty()) {
+            if (timeConversion.matches(input)) return "Choose time zone"
+            return if (convertUnits(input) != null) "Choose units" else null
+        }
+        return result(input)?.takeIf { it.length <= 48 }?.let { "= $it" }
+    }
 
     fun convertTime(text: String): String? {
         if (text.length > 256) return null

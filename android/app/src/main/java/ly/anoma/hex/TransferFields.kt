@@ -71,6 +71,7 @@ internal val transferFields = buildList<TransferField> {
     typing("localCurrency", "Local currency", true)
     typing("hexKeyLeft", "Hex key on the left", true)
     typing("keyboardTools", "Keyboard tools", true)
+    typing("calculatorHints", "Calculator suggestions", true)
     typing("toolsBetweenWords", "Tools between words", true)
     typing("keyboardHeight", "Keyboard height", true, oneOf(KeyboardHeight.entries.map { it.key }))
     typing("customKeyboardHeight", "Custom keyboard height", true)

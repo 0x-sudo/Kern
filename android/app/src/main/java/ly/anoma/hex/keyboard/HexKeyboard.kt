@@ -565,6 +565,8 @@ class HexKeyboard : InputMethodService() {
                                    candidatesStart: Int, candidatesEnd: Int) {
         super.onUpdateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd, candidatesStart, candidatesEnd)
         engine.updateSelection(oldSelStart, oldSelEnd, newSelStart, newSelEnd)
+        if (viewing && inField && fieldTyping.words && !fieldTyping.exact && !engine.secure && feedback.calculatorHints &&
+            (newSelStart != oldSelStart || newSelEnd != oldSelEnd)) studio.offerCalculation()
     }
 
     // Android 11's inline autofill suggestions (Labs › Keyboard › Password manager suggestions): the
@@ -911,7 +913,7 @@ class HexKeyboard : InputMethodService() {
     private fun leaveEditor(fieldGone: Boolean) {
         bar?.removeCallbacks(pendingLeave)
         ExtraWords.clearContext()
-        if (fieldGone) studio.reset()
+        if (fieldGone) studio.reset() else studio.clearCalculation()
         viewing = false; watchClipboard()
         taken.clear()
         clearInline(); view?.reset(); view?.cancelGestures(); engine.leave(); nextEnglish = null

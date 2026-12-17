@@ -29,6 +29,7 @@ internal class StudioActions(private val ime: HexKeyboard) {
     private var fields = emptyList<String>()
 
     fun reset() {
+        clearCalculation()
         session++
         undo.clear()
         fields = emptyList()
@@ -171,6 +172,36 @@ internal class StudioActions(private val ime: HexKeyboard) {
         }
     }
 
+    private var calculation: Job? = null
+    private var chip: StripNotice? = null
+
+    fun clearCalculation() {
+        calculation?.cancel()
+        calculation = null
+        chip?.let { if (view?.shownNotice === it) view?.notice(null) }
+        chip = null
+    }
+
+    fun offerCalculation() {
+        clearCalculation()
+        val host = view ?: return
+        if (!allowed || host.compact || engine.selectionStart < 3 || engine.selectionStart != engine.selectionEnd) return
+        calculation = CoroutineScope(Dispatchers.Main).launch {
+            delay(450)
+            if (!allowed || !ime.feedback.calculatorHints || view !== host || !host.isShown || host.shownNotice != null) return@launch
+            val ic = ime.currentInputConnection ?: return@launch
+            val hint = withContext(Dispatchers.IO) {
+                val line = ic.getTextBeforeCursor(257, 0)?.toString()?.substringAfterLast('\n') ?: return@withContext null
+                TextToolNumbers.hint(line)
+            } ?: return@launch
+            if (!allowed || view !== host || !host.isShown || host.shownNotice != null) return@launch
+            chip = StripNotice("$hint · Review", "Dismiss calculation", tap = {
+                if (allowed) host.studioMenu()?.let { calculate(it) }
+            }, dismiss = {})
+            host.notice(chip)
+        }
+    }
+
     fun calculate(menu: SpeechMenu) {
         if (!allowed) return
         val here = current() ?: return notice("This editor cannot supply text.")
@@ -179,18 +210,18 @@ internal class StudioActions(private val ime: HexKeyboard) {
             if (line.isNullOrBlank() || line.length > 256) null else current(line)
         } ?: return notice("Select a calculation or type it on a separate line.")
         val input = target.original.trim()
-        if (input.endsWith(" IST")) {
-            menu.panel("Which time zone?") {
-                for ((label, zone) in listOf("India" to "+05:30", "Ireland" to "Europe/Dublin", "Israel" to "Asia/Jerusalem")) {
-                    menu.option(label) {
-                        val output = TextToolNumbers.convertTime(input.dropLast(3) + zone)
-                        if (output == null) notice("Include the date before the time: YYYY-MM-DD HH:MM UTC in IST.")
-                        else preview(menu, "Convert time", target, output)
-                    }
+        if (input.length > 512) return notice("Select a shorter expression.")
+        val regions = TextToolNumbers.regions(input)
+        if (regions.isEmpty()) return transform(menu, target, "Calculate") { TextToolNumbers.result(input) }
+        menu.panel(if ("India" in regions) "Which time zone?" else "Which measures?") {
+            for ((label, expression) in regions) {
+                menu.option(label) {
+                    val output = TextToolNumbers.result(expression)
+                    if (output != null) preview(menu, label, target, output)
+                    else if ("India" in regions) notice("Include the date before the time: YYYY-MM-DD HH:MM UTC in IST.")
+                    else notice("Choose units of the same kind.")
                 }
             }
-        } else transform(menu, target, "Calculate") {
-            TextToolNumbers.convertTime(input) ?: TextToolNumbers.convertUnits(input) ?: TextToolNumbers.calculate(input)
         }
     }
 

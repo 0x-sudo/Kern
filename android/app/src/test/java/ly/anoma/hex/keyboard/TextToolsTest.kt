@@ -2,6 +2,7 @@ package ly.anoma.hex.keyboard
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TextToolsTest {
@@ -43,6 +44,23 @@ class TextToolsTest {
         assertEquals(signed, TextTools.apply("Remove link trackers", signed))
         assertNull(TextTools.apply("Remove link trackers", "https://example.com@another.example/"))
         assertEquals("another.example", TextTools.apply("Extract link host", "https://another.example/a?q=x"))
+    }
+
+    @Test fun calculatorHintsRequireAnExpressionAndResolveRegionalUnits() {
+        assertNull(TextToolNumbers.hint("2026-12-17"))
+        assertNull(TextToolNumbers.hint("123456"))
+        assertNull(TextToolNumbers.hint("Call me at 5"))
+        assertEquals("= 143.82", TextToolNumbers.hint("18% of 799"))
+        assertEquals("Choose units", TextToolNumbers.hint("3 tbsp in ml"))
+        val measures = TextToolNumbers.regions("3 tbsp in ml")
+        assertEquals("45 mL", TextToolNumbers.result(measures.getValue("Metric")))
+        assertEquals("60 mL", TextToolNumbers.result(measures.getValue("Australian")))
+        assertEquals("44.3602943438 mL", TextToolNumbers.result(measures.getValue("US")))
+        assertTrue(TextToolNumbers.regions("3 US tbsp in ml").isEmpty())
+        assertEquals("Choose time zone", TextToolNumbers.hint("14:00 UTC in IST"))
+        val clock = TextToolNumbers.regions("14:00 UTC in IST")
+        assertEquals("19:30 +05:30", TextToolNumbers.result(clock.getValue("India")))
+        assertNull(TextToolNumbers.result(clock.getValue("Ireland")))
     }
 
     @Test fun calculationIsBoundedAndUsesDecimalArithmetic() {

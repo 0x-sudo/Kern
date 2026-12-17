@@ -189,6 +189,7 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
     val emojiSuggestions = remember(revision) { typing.emojiSuggestions }
     val emojiSearch = remember(revision) { typing.emojiSearch }
     val emojiFavourites = remember(revision) { typing.emojiFavourites }
+    val calculatorHints = remember(revision) { typing.calculatorHints }
     val keyboardTools = remember(revision) { typing.keyboardTools }
     val toolsBetweenWords = remember(revision) { typing.toolsBetweenWords }
     val clipboardHistory = remember(revision) { typing.clipboardHistory }
@@ -550,6 +551,9 @@ internal fun HexSettings(setup: Setup, speech: SpeechPreferences, typing: Typing
                                 Rule()
                                 Toggle(stringResource(R.string.keyboard_tools), stringResource(R.string.keyboard_tools_detail),
                                     keyboardTools) { typing.keyboardTools = it }
+                                Rule()
+                                Toggle("Calculator suggestions", "Show a local result above the keys when you pause after a calculation or conversion. Tap to review.",
+                                    calculatorHints, noteLines = Int.MAX_VALUE) { typing.calculatorHints = it }
                                 Rule()
                                 // Labs › Keyboard › Keyboard tools between words: needs Keyboard tools; off, the strip is as before.
                                 Toggle(stringResource(R.string.tools_between_words), stringResource(R.string.tools_between_words_detail),
